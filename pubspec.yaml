@@ -1,0 +1,40 @@
+name: fish_farming
+description: A farmer-focused mobile application for fish farming management powered by Supabase.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  supabase_flutter: ^2.8.0
+  youtube_player_flutter: ^9.1.1
+  provider: ^6.1.2
+  google_fonts: ^6.2.1
+  image_picker: ^1.1.2
+  cached_network_image: ^3.3.1
+  intl: ^0.19.0
+  shared_preferences: ^2.2.3
+  path_provider: ^2.1.3
+  flutter_spinkit: ^5.2.1
+  fl_chart: ^0.70.2
+  flutter_local_notifications: ^22.3.0
+  timezone: ^0.11.1
+  flutter_timezone: ^5.1.0
+  connectivity_plus: ^7.3.1
+  sqflite: ^2.4.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
