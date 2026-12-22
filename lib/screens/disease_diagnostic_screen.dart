@@ -1,13 +1,16 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/auth_provider.dart';
-import '../repositories/diagnosis_repository.dart';
-import '../repositories/chat_repository.dart';
+import '../database/database_helper.dart';
 import '../models/disease_model.dart';
-import 'dart:io';
-import 'package:image_picker/image_picker.dart';
+import '../providers/auth_provider.dart';
+import '../repositories/chat_repository.dart';
+import '../repositories/diagnosis_repository.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_widgets.dart';
 
 class DiseaseDiagnosticScreen extends StatefulWidget {
   const DiseaseDiagnosticScreen({super.key});
@@ -19,15 +22,14 @@ class DiseaseDiagnosticScreen extends StatefulWidget {
 class _DiseaseDiagnosticScreenState extends State<DiseaseDiagnosticScreen> {
   final DiagnosisRepository _diagnosisRepository = DiagnosisRepository();
   final ChatRepository _chatRepository = ChatRepository();
-  
+  final TextEditingController _notesController = TextEditingController();
+
   List<Symptom> _allSymptoms = [];
-  Set<int> _selectedSymptomIds = {};
-  List<Disease> _diagnosisResults = [];
-  
+  final Set<int> _selectedSymptomIds = {};
+  List<DiagnosisMatch> _matches = [];
+
   bool _isLoading = true;
   bool _hasSearched = false;
-
-  final TextEditingController _unknownSymptomController = TextEditingController();
   File? _selectedImage;
 
   @override
@@ -36,89 +38,104 @@ class _DiseaseDiagnosticScreenState extends State<DiseaseDiagnosticScreen> {
     _loadSymptoms();
   }
 
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadSymptoms() async {
     try {
       final symptoms = await _diagnosisRepository.getAllSymptoms();
-      setState(() {
-        _allSymptoms = symptoms;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _allSymptoms = symptoms;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       debugPrint('Error loading symptoms: $e');
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _runDiagnosis() async {
     if (_selectedSymptomIds.isEmpty) return;
-    
     setState(() => _isLoading = true);
-    
+
     try {
-      final results = await _diagnosisRepository.diagnoseBySymptoms(_selectedSymptomIds.toList());
-      setState(() {
-        _diagnosisResults = results;
-        _hasSearched = true;
-        _isLoading = false;
-      });
+      final results = await _diagnosisRepository.diagnoseWithScores(_selectedSymptomIds.toList());
+      if (mounted) {
+        setState(() {
+          _matches = results;
+          _hasSearched = true;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       debugPrint('Error running diagnosis: $e');
-      setState(() {
-        _hasSearched = true;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _hasSearched = true;
+          _isLoading = false;
+        });
+      }
     }
   }
-  
+
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
-    if (pickedFile != null) {
-      setState(() {
-        _selectedImage = File(pickedFile.path);
-      });
+    final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+    if (pickedFile != null && mounted) {
+      setState(() => _selectedImage = File(pickedFile.path));
     }
   }
 
   Future<void> _forwardToVet() async {
-    final desc = _unknownSymptomController.text.trim();
+    final desc = _notesController.text.trim();
     if (desc.isEmpty && _selectedImage == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please provide a description or image to send to the vet.')),
+        const SnackBar(
+          content: Text('Add a short description or attach a photo to send to the vet.'),
+          backgroundColor: AppColors.accentAmber,
+        ),
       );
       return;
     }
-    
+
     setState(() => _isLoading = true);
-    
+
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final farmerId = authProvider.currentUser?.id ?? '00000000-0000-0000-0000-000000000000';
-      
-      final String prefix = '[DISEASE REFERRAL]\nSymptoms observed: ';
-      final String messageText = desc.isNotEmpty ? '$prefix$desc' : '$prefix(See attached image)';
-      
-      // Send text message
-      await _chatRepository.sendTextMessage(farmerId, messageText);
-      
-      // Send image if available
+      final farmerId = authProvider.currentUser?.id ?? DatabaseHelper.demoFarmerId;
+
+      final selectedNames = _allSymptoms
+          .where((s) => s.id != null && _selectedSymptomIds.contains(s.id))
+          .map((s) => s.name)
+          .join(', ');
+
+      final messageText = [
+        '[DISEASE REFERRAL]',
+        if (selectedNames.isNotEmpty) 'Selected symptoms: $selectedNames',
+        if (desc.isNotEmpty) 'Notes: $desc',
+      ].join('\n');
+
       if (_selectedImage != null) {
-        await _chatRepository.sendImageMessage(farmerId, _selectedImage!);
+        await _chatRepository.sendImageMessage(
+          farmerId,
+          _selectedImage!,
+          caption: messageText,
+        );
+      } else {
+        await _chatRepository.sendTextMessage(farmerId, messageText);
       }
-      
+
       if (mounted) {
-        Navigator.pop(context); // Go back to dashboard
+        Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded, color: Colors.white),
-                const SizedBox(width: 10),
-                const Text('Report sent to Vet Chat successfully.'),
-              ],
-            ),
-            backgroundColor: const Color(0xFF10B981),
-            behavior: SnackBarBehavior.floating,
+          const SnackBar(
+            content: Text('Report sent to Vet Chat successfully.'),
+            backgroundColor: AppColors.accentEmerald,
           ),
         );
       }
@@ -127,7 +144,10 @@ class _DiseaseDiagnosticScreenState extends State<DiseaseDiagnosticScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to send report. Please try again later.')),
+          const SnackBar(
+            content: Text('Failed to send report. Please try again.'),
+            backgroundColor: AppColors.accentDanger,
+          ),
         );
       }
     }
@@ -136,115 +156,126 @@ class _DiseaseDiagnosticScreenState extends State<DiseaseDiagnosticScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
-        elevation: 0,
-        title: Text(
-          'Disease Diagnostics',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.white),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          onPressed: () => Navigator.pop(context),
         ),
-        iconTheme: const IconThemeData(color: Colors.white),
+        title: const Text('Disease Diagnostics'),
       ),
-      body: _isLoading 
-        ? const Center(child: CircularProgressIndicator(color: Color(0xFF06B6D4)))
-        : SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Select Symptoms',
-                  style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Tap on all the symptoms you are observing in your fish or pond.',
-                  style: GoogleFonts.poppins(fontSize: 14, color: Colors.white60),
-                ),
-                const SizedBox(height: 16),
-                
-                // Symptom Chips
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: _allSymptoms.map((symptom) {
-                    final isSelected = symptom.id != null && _selectedSymptomIds.contains(symptom.id!);
-                    return FilterChip(
-                      label: Text(symptom.name, style: GoogleFonts.poppins(
-                        color: isSelected ? Colors.white : Colors.white70,
-                      )),
-                      selected: isSelected,
-                      onSelected: (selected) {
-                        setState(() {
-                          if (selected) {
-                            if (symptom.id != null) _selectedSymptomIds.add(symptom.id!);
-                          } else {
-                            if (symptom.id != null) _selectedSymptomIds.remove(symptom.id!);
-                          }
-                          _hasSearched = false;
-                        });
-                      },
-                      backgroundColor: const Color(0xFF1E293B),
-                      selectedColor: const Color(0xFF8B5CF6).withValues(alpha: 0.6),
-                      checkmarkColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        side: BorderSide(
-                          color: isSelected ? const Color(0xFF8B5CF6) : Colors.white.withValues(alpha: 0.2),
-                        )
+      body: AppBackground(
+        glowColor: AppColors.accentPurple,
+        child: SafeArea(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator(color: AppColors.accentPurple))
+              : SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 30),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GlassCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SectionHeader(
+                              title: 'Select Observed Symptoms',
+                              subtitle: 'Pick every symptom visible on your fish or pond',
+                            ),
+                            const SizedBox(height: 16),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: _allSymptoms.map((symptom) {
+                                final isSelected = symptom.id != null &&
+                                    _selectedSymptomIds.contains(symptom.id!);
+                                return FilterChip(
+                                  label: Text(symptom.name),
+                                  selected: isSelected,
+                                  onSelected: (selected) {
+                                    setState(() {
+                                      if (symptom.id != null) {
+                                        if (selected) {
+                                          _selectedSymptomIds.add(symptom.id!);
+                                        } else {
+                                          _selectedSymptomIds.remove(symptom.id!);
+                                        }
+                                      }
+                                      _hasSearched = false;
+                                    });
+                                  },
+                                  selectedColor: AppColors.accentPurple.withValues(alpha: 0.4),
+                                  checkmarkColor: Colors.white,
+                                  side: BorderSide(
+                                    color: isSelected ? AppColors.accentPurple : AppColors.border,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 20),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: ElevatedButton.icon(
+                                onPressed: _selectedSymptomIds.isEmpty ? null : _runDiagnosis,
+                                icon: const Icon(Icons.biotech_rounded, size: 20),
+                                label: Text(
+                                  _selectedSymptomIds.isEmpty
+                                      ? 'Select symptoms to diagnose'
+                                      : 'Diagnose (${_selectedSymptomIds.length} selected)',
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.accentPurple,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    );
-                  }).toList(),
-                ),
-                
-                const SizedBox(height: 24),
-                
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: ElevatedButton(
-                    onPressed: _selectedSymptomIds.isEmpty ? null : _runDiagnosis,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF8B5CF6),
-                      disabledBackgroundColor: const Color(0xFF1E293B),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                    child: Text(
-                      'Diagnose Now',
-                      style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.white),
-                    ),
+                      const SizedBox(height: 22),
+
+                      if (_hasSearched && _matches.isNotEmpty) ...[
+                        const SectionHeader(
+                          title: 'Possible Matches',
+                          subtitle: 'Ranked by symptom overlap from the SQLite disease library',
+                        ),
+                        const SizedBox(height: 12),
+                        ..._matches.map(_buildDiseaseCard),
+                        const SizedBox(height: 8),
+                        _buildReferralCard(
+                          title: 'Need a second opinion?',
+                          subtitle:
+                              'Forward these symptoms and an optional photo directly to ${DatabaseHelper.demoVetName}.',
+                        ),
+                      ] else if (_hasSearched && _matches.isEmpty) ...[
+                        _buildReferralCard(
+                          title: 'No exact match found',
+                          subtitle:
+                              'Share extra details or a photo so a veterinarian can review your case.',
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                
-                const SizedBox(height: 32),
-                
-                // Results Section
-                if (_hasSearched && _diagnosisResults.isNotEmpty) ...[
-                  Text(
-                    'Possible Matches',
-                    style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                  ),
-                  const SizedBox(height: 16),
-                  ..._diagnosisResults.map((disease) => _buildDiseaseCard(disease)),
-                ] else if (_hasSearched && _diagnosisResults.isEmpty) ...[
-                  _buildNoMatchSection(),
-                ]
-              ],
-            ),
-          ),
+        ),
+      ),
     );
   }
-  
-  Widget _buildDiseaseCard(Disease disease) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-      ),
+
+  Widget _buildDiseaseCard(DiagnosisMatch match) {
+    final disease = match.disease;
+    final pct = (match.confidence * 100).round();
+    final badgeColor = pct >= 60
+        ? AppColors.accentDanger
+        : pct >= 35
+            ? AppColors.accentAmber
+            : AppColors.accentCyan;
+
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(18),
+      borderColor: badgeColor.withValues(alpha: 0.3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -253,110 +284,126 @@ class _DiseaseDiagnosticScreenState extends State<DiseaseDiagnosticScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEF4444).withValues(alpha: 0.2),
+                  color: badgeColor.withValues(alpha: 0.16),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.coronavirus_rounded, color: Color(0xFFEF4444)),
+                child: Icon(Icons.coronavirus_rounded, color: badgeColor, size: 22),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  disease.name,
-                  style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      disease.name,
+                      style: GoogleFonts.poppins(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    StatusPill(
+                      label: '${match.matchedSymptoms}/${match.totalSymptoms} symptoms ($pct%)',
+                      color: badgeColor,
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           if (disease.description != null) ...[
-            Text('Description', style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70)),
-            const SizedBox(height: 4),
-            Text(disease.description!, style: GoogleFonts.poppins(fontSize: 13, color: Colors.white)),
-            const SizedBox(height: 12),
+            _buildDetailBlock('Overview', disease.description!, AppColors.textSecondary),
+            const SizedBox(height: 10),
           ],
           if (disease.treatment != null) ...[
-            Text('Treatment', style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF10B981))),
-            const SizedBox(height: 4),
-            Text(disease.treatment!, style: GoogleFonts.poppins(fontSize: 13, color: Colors.white)),
-            const SizedBox(height: 12),
+            _buildDetailBlock('Treatment', disease.treatment!, AppColors.accentEmerald),
+            const SizedBox(height: 10),
           ],
-          if (disease.prevention != null) ...[
-            Text('Prevention', style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF06B6D4))),
-            const SizedBox(height: 4),
-            Text(disease.prevention!, style: GoogleFonts.poppins(fontSize: 13, color: Colors.white)),
-          ],
+          if (disease.prevention != null)
+            _buildDetailBlock('Prevention', disease.prevention!, AppColors.accentCyan),
         ],
       ),
     );
   }
-  
-  Widget _buildNoMatchSection() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.5)),
-      ),
+
+  Widget _buildDetailBlock(String label, String text, Color labelColor) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.poppins(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: labelColor,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          text,
+          style: GoogleFonts.poppins(
+            fontSize: 12.8,
+            color: AppColors.textPrimary,
+            height: 1.4,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReferralCard({required String title, required String subtitle}) {
+    return GlassCard(
+      borderColor: AppColors.accentAmber.withValues(alpha: 0.4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.warning_amber_rounded, color: Color(0xFFF59E0B), size: 28),
-              const SizedBox(width: 12),
+              const Icon(Icons.support_agent_rounded, color: AppColors.accentAmber, size: 26),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'No exact match found',
-                  style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                  title,
+                  style: GoogleFonts.poppins(fontSize: 15.5, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           Text(
-            'We couldn\'t identify a common disease based on these symptoms. Please provide more details to consult with a veterinarian.',
-            style: GoogleFonts.poppins(fontSize: 13, color: Colors.white70),
+            subtitle,
+            style: GoogleFonts.poppins(fontSize: 12.5, color: AppColors.textSecondary),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           TextField(
-            controller: _unknownSymptomController,
+            controller: _notesController,
             maxLines: 3,
-            style: GoogleFonts.poppins(color: Colors.white, fontSize: 14),
-            decoration: InputDecoration(
-              hintText: 'Describe the symptoms, fish behavior, or water conditions...',
-              hintStyle: GoogleFonts.poppins(color: Colors.white38),
-              filled: true,
-              fillColor: const Color(0xFF0F172A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
+            decoration: const InputDecoration(
+              hintText: 'Describe fish behavior, mortality, or recent water test results...',
             ),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _pickImage,
             icon: const Icon(Icons.add_a_photo_rounded, size: 18),
-            label: Text(_selectedImage == null ? 'Attach Photo' : 'Photo Attached', style: GoogleFonts.poppins()),
+            label: Text(_selectedImage == null ? 'Attach Photo' : 'Photo Attached'),
             style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: BorderSide(color: _selectedImage == null ? Colors.white38 : const Color(0xFF10B981)),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              foregroundColor:
+                  _selectedImage == null ? AppColors.textPrimary : AppColors.accentEmerald,
+              side: BorderSide(
+                color: _selectedImage == null ? AppColors.borderStrong : AppColors.accentEmerald,
+              ),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             height: 48,
             child: ElevatedButton.icon(
               onPressed: _forwardToVet,
               icon: const Icon(Icons.send_rounded, size: 18),
-              label: Text('Send Report to Vet', style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+              label: const Text('Send Report to Vet'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFF59E0B),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                backgroundColor: AppColors.accentAmber,
+                foregroundColor: const Color(0xFF1E1B18),
               ),
             ),
           ),

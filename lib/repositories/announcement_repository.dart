@@ -1,14 +1,14 @@
+import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart' as sqflite;
 import '../database/database_helper.dart';
 import '../models/announcement_model.dart';
 import '../services/supabase_service.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
 
 class AnnouncementRepository {
   final SupabaseService _supabaseService = SupabaseService.instance;
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
 
   Future<List<Announcement>> getAnnouncements() async {
-    // 1. Try to fetch from Supabase
     if (_supabaseService.isInitialized) {
       try {
         final response = await _supabaseService.client
@@ -16,57 +16,54 @@ class AnnouncementRepository {
             .select()
             .eq('active', true)
             .order('created_at', ascending: false);
-            
-        final announcements = (response as List).map((map) => Announcement.fromMap(map)).toList();
-        
-        // Cache to SQLite
+
+        final announcements = (response as List)
+            .map((map) => Announcement.fromMap(map))
+            .toList();
+
         await _cacheAnnouncementsLocally(announcements);
-        
         return announcements;
       } catch (e) {
-        // Fall back to local on error
+        debugPrint('Supabase announcements fallback to SQLite: $e');
       }
     }
 
-    // 2. Fall back to local SQLite
     return _getLocalAnnouncements();
   }
 
   Future<Announcement> addAnnouncement(Announcement announcement) async {
     if (_supabaseService.isInitialized) {
       try {
+        final insertData = Map<String, dynamic>.from(announcement.toMap())..remove('id');
         final response = await _supabaseService.client
             .from('announcements')
-            .insert(announcement.toMap())
+            .insert(insertData)
             .select()
             .single();
-            
+
         final newAnnouncement = Announcement.fromMap(response);
-        
-        // Cache to local
         await _cacheAnnouncementsLocally([newAnnouncement]);
-        
         return newAnnouncement;
       } catch (e) {
-        // Handle error or throw
         throw Exception('Failed to add announcement: $e');
       }
     } else {
-       // Local only for demo
-       final newAnnouncement = announcement.copyWith(
-         id: 'ann-${DateTime.now().millisecondsSinceEpoch}'
-       );
-       await _cacheAnnouncementsLocally([newAnnouncement]);
-       return newAnnouncement;
+      final newAnnouncement = announcement.copyWith(
+        id: announcement.id ?? 'ann-${DateTime.now().millisecondsSinceEpoch}',
+      );
+      await _cacheAnnouncementsLocally([newAnnouncement]);
+      return newAnnouncement;
     }
   }
 
   Future<void> _cacheAnnouncementsLocally(List<Announcement> announcements) async {
     final db = await _dbHelper.database;
-    for (var a in announcements) {
+    for (final a in announcements) {
+      final data = DatabaseHelper.toSqliteRow(a.toMap());
+      data['id'] = data['id'].toString();
       await db.insert(
-        'announcements', 
-        a.toMap(),
+        'announcements',
+        data,
         conflictAlgorithm: sqflite.ConflictAlgorithm.replace,
       );
     }

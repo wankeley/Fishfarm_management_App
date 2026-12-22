@@ -1,28 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'database/database_helper.dart';
 import 'providers/auth_provider.dart';
-import 'services/supabase_service.dart';
-import 'screens/login_screen.dart';
 import 'screens/dashboard_screen.dart';
-import 'screens/vet_dashboard_screen.dart';
+import 'screens/login_screen.dart';
 import 'screens/onboarding/video_onboarding_screen.dart';
-import 'services/notification_service.dart';
+import 'screens/vet_dashboard_screen.dart';
 import 'services/connectivity_service.dart';
+import 'services/notification_service.dart';
 import 'services/offline_sync_service.dart';
+import 'services/supabase_service.dart';
+import 'theme/app_theme.dart';
+import 'widgets/app_widgets.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Supabase backend service
-  await SupabaseService.instance.initialize();
+  // Initialize local SQLite database & demo seed data
+  try {
+    await DatabaseHelper.instance.database;
+  } catch (e) {
+    debugPrint('SQLite initialization warning: $e');
+  }
 
-  // Initialize Notifications
-  await NotificationService.instance.initialize();
+  // Initialize Supabase (falls back to Local SQLite Demo Mode when unconfigured)
+  try {
+    await SupabaseService.instance.initialize();
+  } catch (e) {
+    debugPrint('Supabase initialization warning: $e');
+  }
 
-  // Initialize Offline Services
-  await ConnectivityService.instance.initialize();
-  OfflineSyncService.instance.initialize();
+  // Initialize local notifications
+  try {
+    await NotificationService.instance.initialize();
+  } catch (e) {
+    debugPrint('Notification initialization warning: $e');
+  }
+
+  // Initialize connectivity monitoring & offline sync queue
+  try {
+    await ConnectivityService.instance.initialize();
+    OfflineSyncService.instance.initialize();
+  } catch (e) {
+    debugPrint('Connectivity initialization warning: $e');
+  }
 
   runApp(
     ChangeNotifierProvider(
@@ -38,50 +60,62 @@ class FishFarmingApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Fish Farming Mgt',
+      title: 'AquaFarm Pro',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.blue.shade600,
-          primary: Colors.blue.shade600,
-          secondary: Colors.blueAccent,
-        ),
-        useMaterial3: true,
-        textTheme: GoogleFonts.poppinsTextTheme(),
-      ),
+      theme: AppTheme.darkTheme,
       builder: (context, child) {
         return StreamBuilder<bool>(
           stream: ConnectivityService.instance.onlineStatusStream,
           initialData: ConnectivityService.instance.isOnline,
           builder: (context, snapshot) {
             final isOnline = snapshot.data ?? true;
-            return Directionality(
-              textDirection: TextDirection.ltr,
-              child: Stack(
-                children: [
-                  if (child != null) child,
-                  if (!isOnline)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: SafeArea(
-                        child: Material(
-                          color: Colors.transparent,
-                          child: Container(
-                            color: Colors.redAccent,
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
-                              'Offline Mode - Changes will sync when reconnected',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.poppins(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                            ),
+            return Stack(
+              children: [
+                if (child != null) child,
+                if (!isOnline)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SafeArea(
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.accentDanger.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.35),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.cloud_off_rounded, color: Colors.white, size: 16),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Offline Mode — saving locally to SQLite',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.poppins(
+                                    color: Colors.white,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             );
           },
         );
@@ -111,9 +145,7 @@ class _AuthCheckWrapperState extends State<AuthCheckWrapper> {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     await authProvider.checkAuthStatus();
     if (mounted) {
-      setState(() {
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
     }
   }
 
@@ -121,16 +153,63 @@ class _AuthCheckWrapperState extends State<AuthCheckWrapper> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.water, size: 64, color: Colors.blue.shade600),
-              const SizedBox(height: 24),
-              const CircularProgressIndicator(),
-              const SizedBox(height: 16),
-              const Text('Loading Fish Farming Hub...'),
-            ],
+        body: AppBackground(
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    color: AppColors.accentCyan.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: AppColors.accentCyan.withValues(alpha: 0.45),
+                      width: 2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.accentCyan.withValues(alpha: 0.35),
+                        blurRadius: 28,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.water_drop_rounded,
+                    size: 44,
+                    color: AppColors.accentCyan,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                Text(
+                  'AquaFarm Pro',
+                  style: GoogleFonts.poppins(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Loading your aquaculture workspace...',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 26),
+                const SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: AppColors.accentCyan,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -144,12 +223,11 @@ class _AuthCheckWrapperState extends State<AuthCheckWrapper> {
 
         final user = authProvider.currentUser;
 
-        // Route to Vet Dashboard if user is a VET or EXPERT (skip onboarding)
-        if (user != null && (user.role.toUpperCase() == 'VET' || user.role.toUpperCase() == 'EXPERT')) {
+        if (user != null &&
+            (user.role.toUpperCase() == 'VET' || user.role.toUpperCase() == 'EXPERT')) {
           return const VetDashboardScreen();
         }
 
-        // Only farmers go through onboarding when setup is incomplete
         if (user != null && !user.setupComplete) {
           return const VideoOnboardingScreen();
         }

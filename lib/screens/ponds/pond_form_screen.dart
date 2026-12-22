@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import '../../database/database_helper.dart';
 import '../../models/pond_model.dart';
-import '../../repositories/pond_repository.dart';
 import '../../providers/auth_provider.dart';
+import '../../repositories/pond_repository.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_widgets.dart';
 
 class PondFormScreen extends StatefulWidget {
   final Pond? pond;
@@ -55,13 +58,13 @@ class _PondFormScreenState extends State<PondFormScreen> {
 
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final farmerId = authProvider.currentUser?.id ?? '00000000-0000-0000-0000-000000000000';
+      final farmerId = authProvider.currentUser?.id ?? DatabaseHelper.demoFarmerId;
 
       final pond = Pond(
         id: widget.pond?.id,
         name: _nameController.text.trim(),
-        size: double.parse(_sizeController.text),
-        depth: double.parse(_depthController.text),
+        size: double.parse(_sizeController.text.trim()),
+        depth: double.parse(_depthController.text.trim()),
         location: _locationController.text.trim(),
         type: _selectedType,
         farmerId: farmerId,
@@ -77,16 +80,8 @@ class _PondFormScreenState extends State<PondFormScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded, color: Colors.white),
-                const SizedBox(width: 10),
-                Text(_isEditing ? 'Pond details updated successfully!' : 'New pond created successfully!'),
-              ],
-            ),
-            backgroundColor: const Color(0xFF10B981),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            content: Text(_isEditing ? 'Pond updated successfully.' : 'New pond created successfully.'),
+            backgroundColor: AppColors.accentEmerald,
           ),
         );
         Navigator.pop(context, true);
@@ -96,386 +91,211 @@ class _PondFormScreenState extends State<PondFormScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Error: ${e.toString()}'),
-            backgroundColor: Colors.redAccent.shade400,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            backgroundColor: AppColors.accentDanger,
           ),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   IconData _getPondTypeIcon(PondType type) {
-    switch (type) {
-      case PondType.earthen:
-        return Icons.landscape_rounded;
-      case PondType.concrete:
-        return Icons.foundation_rounded;
-      case PondType.lined:
-        return Icons.layers_rounded;
-      case PondType.tank:
-        return Icons.water_drop_rounded;
-    }
+    return switch (type) {
+      PondType.earthen => Icons.landscape_rounded,
+      PondType.concrete => Icons.foundation_rounded,
+      PondType.lined => Icons.layers_rounded,
+      PondType.tank => Icons.water_drop_rounded,
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
+    final width = MediaQuery.of(context).size.width;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
-          _isEditing ? 'Edit Pond Unit' : 'Create New Pond',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.white),
-        ),
+        title: Text(_isEditing ? 'Edit Pond Unit' : 'Create New Pond'),
       ),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFF0F172A),
-              const Color(0xFF0284C7).withValues(alpha: 0.70),
-              const Color(0xFF0F172A),
-            ],
-            stops: const [0.0, 0.50, 1.0],
-          ),
-        ),
+      body: AppBackground(
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
-              child: Column(
-                children: [
-                  // Glassmorphic Form Card
-                  Container(
-                    width: size.width > 500 ? 460 : double.infinity,
-                    padding: const EdgeInsets.all(26.0),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          blurRadius: 30,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: const Icon(Icons.water_rounded, color: Color(0xFF06B6D4), size: 26),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width > 500 ? 460 : double.infinity),
+                child: GlassCard(
+                  padding: const EdgeInsets.all(24),
+                  borderRadius: 26,
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.accentCyan.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              const SizedBox(width: 12),
-                              Column(
+                              child: const Icon(
+                                Icons.water_rounded,
+                                color: AppColors.accentCyan,
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     _isEditing ? 'Update Specification' : 'Pond Unit Details',
-                                    style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white),
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                   Text(
-                                    'Aquaculture storage & metrics setup',
-                                    style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60),
+                                    'Dimensions & location stored in SQLite',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary,
+                                    ),
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 22),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
 
-                          // Select Pond Type Pills
-                          Text('Pond Type', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: PondType.values.map((type) {
-                              final selected = _selectedType == type;
-                              return GestureDetector(
-                                onTap: () => setState(() => _selectedType = type),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: selected ? const Color(0xFF0284C7) : const Color(0xFF0F172A).withValues(alpha: 0.6),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: selected ? const Color(0xFF06B6D4) : Colors.white.withValues(alpha: 0.15),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(_getPondTypeIcon(type), size: 16, color: selected ? Colors.white : Colors.white60),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        type.name.toUpperCase(),
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: selected ? Colors.white : Colors.white60,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 18),
+                        Text(
+                          'Pond Type',
+                          style: GoogleFonts.poppins(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: PondType.values.map((type) {
+                            final selected = _selectedType == type;
+                            return ChoiceChip(
+                              avatar: Icon(
+                                _getPondTypeIcon(type),
+                                size: 16,
+                                color: selected ? AppColors.accentCyan : AppColors.textSecondary,
+                              ),
+                              label: Text(type.name.toUpperCase()),
+                              selected: selected,
+                              onSelected: (_) => setState(() => _selectedType = type),
+                              selectedColor: AppColors.accentBlue.withValues(alpha: 0.35),
+                              side: BorderSide(
+                                color: selected ? AppColors.accentCyan : AppColors.border,
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 18),
 
-                          // Pond Name Field
-                          Text('Pond Name', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _nameController,
-                            style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
-                            decoration: InputDecoration(
-                              hintText: 'e.g. Main Tilapia Pond 1',
-                              hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
-                              filled: true,
-                              fillColor: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                              prefixIcon: Container(
-                                margin: const EdgeInsets.all(8),
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(10),
+                        TextFormField(
+                          controller: _nameController,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Pond Name',
+                            hintText: 'e.g. Main Tilapia Pond 1',
+                            prefixIcon: Icon(Icons.drive_file_rename_outline_rounded),
+                          ),
+                          validator: (v) =>
+                              (v == null || v.trim().isEmpty) ? 'Please enter pond name' : null,
+                        ),
+                        const SizedBox(height: 14),
+
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _sizeController,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                textInputAction: TextInputAction.next,
+                                decoration: const InputDecoration(
+                                  labelText: 'Area (m²)',
+                                  hintText: '450',
+                                  prefixIcon: Icon(Icons.square_foot_rounded),
                                 ),
-                                child: const Icon(Icons.drive_file_rename_outline_rounded, color: Color(0xFF06B6D4), size: 18),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: const BorderSide(color: Color(0xFF06B6D4), width: 2),
+                                validator: (v) {
+                                  final parsed = double.tryParse(v?.trim() ?? '');
+                                  if (parsed == null || parsed <= 0) return 'Enter > 0';
+                                  return null;
+                                },
                               ),
                             ),
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) return 'Please enter pond name';
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Size & Depth Row
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('Size (m²)', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
-                                    const SizedBox(height: 8),
-                                    TextFormField(
-                                      controller: _sizeController,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
-                                      decoration: InputDecoration(
-                                        hintText: '450',
-                                        hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
-                                        filled: true,
-                                        fillColor: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                                        prefixIcon: Container(
-                                          margin: const EdgeInsets.all(8),
-                                          padding: const EdgeInsets.all(8),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                                            borderRadius: BorderRadius.circular(10),
-                                          ),
-                                          child: const Icon(Icons.square_foot_rounded, color: Color(0xFF06B6D4), size: 18),
-                                        ),
-                                        contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(16),
-                                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
-                                        ),
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(16),
-                                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(16),
-                                          borderSide: const BorderSide(color: Color(0xFF06B6D4), width: 2),
-                                        ),
-                                      ),
-                                      validator: (value) {
-                                        if (value == null || value.isEmpty) return 'Required';
-                                        if (double.tryParse(value) == null) return 'Invalid number';
-                                        return null;
-                                      },
-                                    ),
-                                  ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _depthController,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                textInputAction: TextInputAction.next,
+                                decoration: const InputDecoration(
+                                  labelText: 'Depth (m)',
+                                  hintText: '1.5',
+                                  prefixIcon: Icon(Icons.height_rounded),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('Depth (m)', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
-                                    const SizedBox(height: 8),
-                                    TextFormField(
-                                      controller: _depthController,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
-                                      decoration: InputDecoration(
-                                        hintText: '2.5',
-                                        hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
-                                        filled: true,
-                                        fillColor: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                                        prefixIcon: Container(
-                                          margin: const EdgeInsets.all(8),
-                                          padding: const EdgeInsets.all(8),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                                            borderRadius: BorderRadius.circular(10),
-                                          ),
-                                          child: const Icon(Icons.height_rounded, color: Color(0xFF06B6D4), size: 18),
-                                        ),
-                                        contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(16),
-                                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
-                                        ),
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(16),
-                                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(16),
-                                          borderSide: const BorderSide(color: Color(0xFF06B6D4), width: 2),
-                                        ),
-                                      ),
-                                      validator: (value) {
-                                        if (value == null || value.isEmpty) return 'Required';
-                                        if (double.tryParse(value) == null) return 'Invalid number';
-                                        return null;
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Location Field
-                          Text('Location / Sector', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _locationController,
-                            style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
-                            decoration: InputDecoration(
-                              hintText: 'e.g. North Sector A',
-                              hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
-                              filled: true,
-                              fillColor: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                              prefixIcon: Container(
-                                margin: const EdgeInsets.all(8),
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.location_on_outlined, color: Color(0xFF06B6D4), size: 18),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: const BorderSide(color: Color(0xFF06B6D4), width: 2),
+                                validator: (v) {
+                                  final parsed = double.tryParse(v?.trim() ?? '');
+                                  if (parsed == null || parsed <= 0) return 'Enter > 0';
+                                  return null;
+                                },
                               ),
                             ),
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) return 'Please enter location';
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 28),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
 
-                          // Save Button
-                          SizedBox(
-                            width: double.infinity,
-                            height: 52,
-                            child: ElevatedButton(
-                              onPressed: _isLoading ? null : _savePond,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0284C7),
-                                foregroundColor: Colors.white,
-                                elevation: 4,
-                                shadowColor: const Color(0xFF0284C7).withValues(alpha: 0.5),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              child: _isLoading
-                                  ? const SizedBox(
-                                      height: 24,
-                                      width: 24,
-                                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                                    )
-                                  : Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          _isEditing ? 'Update Pond Unit' : 'Save Pond Unit',
-                                          style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Icon(Icons.check_circle_rounded, size: 20),
-                                      ],
-                                    ),
-                            ),
+                        TextFormField(
+                          controller: _locationController,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _savePond(),
+                          decoration: const InputDecoration(
+                            labelText: 'Location / Sector',
+                            hintText: 'e.g. North Sector A',
+                            prefixIcon: Icon(Icons.location_on_outlined),
                           ),
-                        ],
-                      ),
+                          validator: (v) =>
+                              (v == null || v.trim().isEmpty) ? 'Please enter location' : null,
+                        ),
+                        const SizedBox(height: 26),
+
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: ElevatedButton.icon(
+                            onPressed: _isLoading ? null : _savePond,
+                            icon: _isLoading
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.check_circle_rounded, size: 20),
+                            label: Text(_isEditing ? 'Update Pond Unit' : 'Save Pond Unit'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),

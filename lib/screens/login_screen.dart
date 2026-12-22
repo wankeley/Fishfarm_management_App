@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import '../providers/auth_provider.dart';
-import 'dashboard_screen.dart';
-import 'register_screen.dart';
+import '../database/database_helper.dart';
 import '../main.dart';
+import '../providers/auth_provider.dart';
+import '../services/supabase_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_widgets.dart';
+import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -26,7 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _login() async {
+  Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -37,46 +40,58 @@ class _LoginScreenState extends State<LoginScreen> {
         _passwordController.text,
       );
 
-      if (mounted) {
-        if (success) {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (context) => const AuthCheckWrapper()),
-            (route) => false,
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Row(
-                children: [
-                  Icon(Icons.error_outline, color: Colors.white),
-                  SizedBox(width: 12),
-                  Text('Invalid email or password'),
-                ],
-              ),
-              backgroundColor: Colors.redAccent.shade400,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-          );
-        }
+      if (!mounted) return;
+      if (success) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (context) => const AuthCheckWrapper()),
+          (route) => false,
+        );
+      } else {
+        _showError('Invalid email or password.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Login error: ${e.toString()}'),
-            backgroundColor: Colors.redAccent.shade400,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        );
+        _showError('Login error: ${e.toString().replaceFirst('Exception: ', '')}');
       }
     }
   }
 
-  void _fillDemoCredentials() {
-    _emailController.text = 'farmer@aqua.com';
-    _passwordController.text = 'password123';
+  Future<void> _quickDemoLogin({required String email, required String password}) async {
+    _emailController.text = email;
+    _passwordController.text = password;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
+    try {
+      final success = await authProvider.login(email, password);
+      if (!mounted) return;
+      if (success) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (context) => const AuthCheckWrapper()),
+          (route) => false,
+        );
+      } else {
+        _showError('Demo account not found. Try restarting or resetting demo data.');
+      }
+    } catch (e) {
+      if (mounted) {
+        _showError('Demo login failed: ${e.toString().replaceFirst('Exception: ', '')}');
+      }
+    }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.error_outline_rounded, color: Colors.white, size: 20),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: AppColors.accentDanger,
+      ),
+    );
   }
 
   void _navigateToRegister() {
@@ -89,302 +104,340 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
-    final size = MediaQuery.of(context).size;
+    final isDemo = SupabaseService.instance.isDemoMode;
+    final width = MediaQuery.of(context).size.width;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFF0F172A),
-              const Color(0xFF0284C7).withValues(alpha: 0.70),
-              const Color(0xFF0F172A),
-            ],
-            stops: const [0.0, 0.50, 1.0],
-          ),
-        ),
+      body: AppBackground(
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // App Branding Logo Header
-                  Container(
-                    width: 86,
-                    height: 86,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFF06B6D4).withValues(alpha: 0.5), width: 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF06B6D4).withValues(alpha: 0.4),
-                          blurRadius: 24,
-                          spreadRadius: 4,
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width > 500 ? 440 : double.infinity),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Mode indicator pill
+                    StatusPill(
+                      label: isDemo ? 'Local SQLite Demo' : 'Supabase Cloud',
+                      color: isDemo ? AppColors.accentCyan : AppColors.accentEmerald,
+                      icon: isDemo ? Icons.storage_rounded : Icons.cloud_done_rounded,
+                    ),
+                    const SizedBox(height: 18),
+
+                    // Brand emblem
+                    Container(
+                      width: 82,
+                      height: 82,
+                      decoration: BoxDecoration(
+                        color: AppColors.accentCyan.withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.accentCyan.withValues(alpha: 0.45),
+                          width: 2,
                         ),
-                      ],
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.accentCyan.withValues(alpha: 0.32),
+                            blurRadius: 26,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.water_drop_rounded,
+                        size: 44,
+                        color: AppColors.accentCyan,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.water_drop_rounded,
-                      size: 48,
-                      color: Color(0xFF06B6D4),
+                    const SizedBox(height: 14),
+                    Text(
+                      'AquaFarm Pro',
+                      style: GoogleFonts.poppins(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                        letterSpacing: 0.6,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'AquaFarm Pro',
-                    style: GoogleFonts.poppins(
-                      fontSize: 30,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: 1.1,
+                    const SizedBox(height: 4),
+                    Text(
+                      'Modern Fish Farming & Veterinary Hub',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Smart Fish Farming Management',
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      color: Colors.white70,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
+                    const SizedBox(height: 26),
 
-                  // Dark Glassmorphic Form Card
-                  Container(
-                    width: size.width > 500 ? 440 : double.infinity,
-                    padding: const EdgeInsets.all(26.0),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          blurRadius: 30,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Sign In',
-                            style: GoogleFonts.poppins(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Enter your credentials to access your farm',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              color: Colors.white60,
-                            ),
-                          ),
-                          const SizedBox(height: 22),
-
-                          // Email Field
-                          Text(
-                            'Email Address',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
-                            decoration: InputDecoration(
-                              hintText: 'farmer@aqua.com',
-                              hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
-                              filled: true,
-                              fillColor: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                              prefixIcon: Container(
-                                margin: const EdgeInsets.all(8),
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.email_outlined, color: Color(0xFF06B6D4), size: 20),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: const BorderSide(color: Color(0xFF06B6D4), width: 2),
-                              ),
-                            ),
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) {
-                                return 'Please enter your email';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 18),
-
-                          // Password Field
-                          Text(
-                            'Password',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
-                            decoration: InputDecoration(
-                              hintText: '••••••••',
-                              hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
-                              filled: true,
-                              fillColor: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                              prefixIcon: Container(
-                                margin: const EdgeInsets.all(8),
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.lock_outline, color: Color(0xFF06B6D4), size: 20),
-                              ),
-                              suffixIcon: IconButton(
-                                icon: Icon(
-                                  _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                                  color: Colors.white60,
-                                  size: 20,
-                                ),
-                                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: const BorderSide(color: Color(0xFF06B6D4), width: 2),
-                              ),
-                            ),
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Please enter your password';
-                              }
-                              return null;
-                            },
-                          ),
-
-                          const SizedBox(height: 12),
-
-                          // Sign In Button
-                          SizedBox(
-                            width: double.infinity,
-                            height: 52,
-                            child: ElevatedButton(
-                              onPressed: authProvider.isLoading ? null : _login,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0284C7),
-                                foregroundColor: Colors.white,
-                                elevation: 4,
-                                shadowColor: const Color(0xFF0284C7).withValues(alpha: 0.5),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              child: authProvider.isLoading
-                                  ? const SizedBox(
-                                      height: 24,
-                                      width: 24,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          'Sign In',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Icon(Icons.arrow_forward_rounded, size: 20),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-
-                          // Register Redirection
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                    // Sign In Card
+                    GlassCard(
+                      padding: const EdgeInsets.all(24),
+                      borderRadius: 26,
+                      child: AutofillGroup(
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "Don't have an account?",
+                                'Welcome back',
                                 style: GoogleFonts.poppins(
-                                  color: Colors.white60,
-                                  fontSize: 13,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
                                 ),
                               ),
-                              TextButton(
-                                onPressed: _navigateToRegister,
-                                child: Text(
-                                  'Register Now',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: const Color(0xFF06B6D4),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Sign in to monitor ponds, feeding & water quality',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 22),
+
+                              Text(
+                                'Email Address',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                controller: _emailController,
+                                keyboardType: TextInputType.emailAddress,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [AutofillHints.email],
+                                style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
+                                decoration: InputDecoration(
+                                  hintText: 'farmer@aqua.com',
+                                  prefixIcon: _buildIconBadge(Icons.email_outlined),
+                                ),
+                                validator: (value) {
+                                  if (value == null || value.trim().isEmpty) {
+                                    return 'Please enter your email';
+                                  }
+                                  if (!value.contains('@')) {
+                                    return 'Enter a valid email address';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 16),
+
+                              Text(
+                                'Password',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                controller: _passwordController,
+                                obscureText: _obscurePassword,
+                                textInputAction: TextInputAction.done,
+                                autofillHints: const [AutofillHints.password],
+                                onFieldSubmitted: (_) => _login(),
+                                style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
+                                decoration: InputDecoration(
+                                  hintText: '••••••••',
+                                  prefixIcon: _buildIconBadge(Icons.lock_outline_rounded),
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      color: AppColors.textSecondary,
+                                      size: 20,
+                                    ),
+                                    onPressed: () =>
+                                        setState(() => _obscurePassword = !_obscurePassword),
                                   ),
+                                ),
+                                validator: (value) {
+                                  if (value == null || value.isEmpty) {
+                                    return 'Please enter your password';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 22),
+
+                              SizedBox(
+                                width: double.infinity,
+                                height: 52,
+                                child: ElevatedButton(
+                                  onPressed: authProvider.isLoading ? null : _login,
+                                  child: authProvider.isLoading
+                                      ? const SizedBox(
+                                          height: 22,
+                                          width: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.5,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Text('Sign In'),
+                                            SizedBox(width: 8),
+                                            Icon(Icons.arrow_forward_rounded, size: 19),
+                                          ],
+                                        ),
+                                ),
+                              ),
+
+                              const SizedBox(height: 18),
+                              Center(
+                                child: Wrap(
+                                  alignment: WrapAlignment.center,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      "Don't have an account?",
+                                      style: GoogleFonts.poppins(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: _navigateToRegister,
+                                      child: Text(
+                                        'Create Account',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.accentCyan,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+
+                    if (isDemo) ...[
+                      const SizedBox(height: 18),
+                      GlassCard(
+                        padding: const EdgeInsets.all(16),
+                        borderRadius: 22,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.bolt_rounded,
+                                  color: AppColors.accentAmber,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Quick Demo Sign-In (SQLite)',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Explore pre-loaded ponds, fish stock, water logs & vet chats offline.',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: authProvider.isLoading
+                                        ? null
+                                        : () => _quickDemoLogin(
+                                              email: DatabaseHelper.demoFarmerEmail,
+                                              password: DatabaseHelper.demoFarmerPassword,
+                                            ),
+                                    icon: const Icon(Icons.water_drop_rounded, size: 17),
+                                    label: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('Demo Farmer'),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                                      foregroundColor: AppColors.accentCyan,
+                                      side: BorderSide(
+                                        color: AppColors.accentCyan.withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: authProvider.isLoading
+                                        ? null
+                                        : () => _quickDemoLogin(
+                                              email: DatabaseHelper.demoVetEmail,
+                                              password: DatabaseHelper.demoVetPassword,
+                                            ),
+                                    icon: const Icon(Icons.medical_services_rounded, size: 17),
+                                    label: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('Demo Vet'),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                                      foregroundColor: AppColors.accentEmerald,
+                                      side: BorderSide(
+                                        color: AppColors.accentEmerald.withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildIconBadge(IconData icon) {
+    return Container(
+      margin: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppColors.accentCyan.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, color: AppColors.accentCyan, size: 18),
     );
   }
 }

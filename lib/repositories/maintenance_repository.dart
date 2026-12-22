@@ -1,83 +1,140 @@
 import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart' as sqflite;
+import '../database/database_helper.dart';
 import '../models/maintenance_log_model.dart';
+import '../services/connectivity_service.dart';
+import '../services/offline_sync_service.dart';
 import '../services/supabase_service.dart';
 
 class MaintenanceRepository {
   final SupabaseService _supabaseService = SupabaseService.instance;
-
-  static final List<MaintenanceLog> _localLogs = [
-    MaintenanceLog(
-      id: 'maint-001',
-      pondId: 'pond-001',
-      farmerId: '00000000-0000-0000-0000-000000000000',
-      taskName: 'Water Quality pH & DO Test',
-      category: 'Water Quality',
-      description: 'Tested pH (7.2) and Dissolved Oxygen (6.8 mg/L). Optimal range.',
-      status: 'Completed',
-      logDate: DateTime.now().subtract(const Duration(hours: 12)),
-    ),
-    MaintenanceLog(
-      id: 'maint-002',
-      pondId: 'pond-002',
-      farmerId: '00000000-0000-0000-0000-000000000000',
-      taskName: 'Clean Bio-filter & Outlet Screen',
-      category: 'Filter & Drainage',
-      description: 'Remove sludge accumulation from inlet/outlet screen to ensure fresh water circulation.',
-      status: 'Pending',
-      logDate: DateTime.now(),
-    ),
-  ];
+  final OfflineSyncService _offlineSync = OfflineSyncService.instance;
+  final ConnectivityService _connectivity = ConnectivityService.instance;
+  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
 
   Future<List<MaintenanceLog>> getByFarmerId(String farmerId) async {
-    if (_supabaseService.isInitialized) {
+    if (_supabaseService.isInitialized && _connectivity.isOnline) {
       try {
-        final response = await _supabaseService.client
-            .from('maintenance_logs')
-            .select()
-            .eq('farmer_id', farmerId)
-            .order('log_date', ascending: false);
+        var query = _supabaseService.client.from('maintenance_logs').select();
+        final response = farmerId.isEmpty
+            ? await query.order('log_date', ascending: false)
+            : await query.eq('farmer_id', farmerId).order('log_date', ascending: false);
 
-        return (response as List).map((map) => MaintenanceLog.fromMap(map)).toList();
+        final logs = (response as List).map((map) => MaintenanceLog.fromMap(map)).toList();
+        await _cacheLocal(logs);
+        return logs;
       } catch (e) {
         debugPrint('Supabase maintenance error: $e');
       }
     }
-    return _localLogs.where((l) => l.farmerId == farmerId).toList();
+
+    return _getLocalLogs(farmerId);
   }
 
   Future<MaintenanceLog> addLog(MaintenanceLog log) async {
-    if (_supabaseService.isInitialized) {
+    final newLog = log.id == null
+        ? log.copyWith(id: 'maint-${DateTime.now().millisecondsSinceEpoch}')
+        : log;
+
+    if (_supabaseService.isInitialized && _connectivity.isOnline) {
       try {
+        final insertData = Map<String, dynamic>.from(newLog.toMap());
+        if (insertData['id'] != null && insertData['id'].toString().startsWith('maint-')) {
+          insertData.remove('id');
+        }
         final response = await _supabaseService.client
             .from('maintenance_logs')
-            .insert(log.toMap())
+            .insert(insertData)
             .select()
             .single();
-        return MaintenanceLog.fromMap(response);
+        final serverLog = MaintenanceLog.fromMap(response);
+        await _cacheLocal([serverLog]);
+        return serverLog;
       } catch (e) {
         debugPrint('Supabase addLog error: $e');
       }
     }
-    final newLog = log.copyWith(id: 'maint-${DateTime.now().millisecondsSinceEpoch}');
-    _localLogs.insert(0, newLog);
+
+    if (_supabaseService.isInitialized) {
+      await _offlineSync.queueOperation('maintenance_logs', 'INSERT', newLog.toMap());
+    }
+    await _cacheLocal([newLog]);
     return newLog;
   }
 
   Future<void> updateStatus(String logId, String newStatus) async {
-    if (_supabaseService.isInitialized) {
+    if (_supabaseService.isInitialized && _connectivity.isOnline) {
       try {
         await _supabaseService.client
             .from('maintenance_logs')
             .update({'status': newStatus})
             .eq('id', logId);
+        final db = await _dbHelper.database;
+        await db.update(
+          'maintenance_logs',
+          {'status': newStatus},
+          where: 'id = ?',
+          whereArgs: [logId],
+        );
         return;
       } catch (e) {
         debugPrint('Supabase updateStatus error: $e');
       }
     }
-    final index = _localLogs.indexWhere((l) => l.id == logId);
-    if (index != -1) {
-      _localLogs[index] = _localLogs[index].copyWith(status: newStatus);
+
+    if (_supabaseService.isInitialized) {
+      await _offlineSync.queueOperation(
+        'maintenance_logs',
+        'UPDATE',
+        {'id': logId, 'status': newStatus},
+      );
     }
+
+    final db = await _dbHelper.database;
+    await db.update(
+      'maintenance_logs',
+      {'status': newStatus},
+      where: 'id = ?',
+      whereArgs: [logId],
+    );
+  }
+
+  Future<void> deleteLog(String logId) async {
+    if (_supabaseService.isInitialized && _connectivity.isOnline) {
+      try {
+        await _supabaseService.client.from('maintenance_logs').delete().eq('id', logId);
+      } catch (e) {
+        debugPrint('Supabase deleteLog error: $e');
+      }
+    }
+
+    final db = await _dbHelper.database;
+    await db.delete('maintenance_logs', where: 'id = ?', whereArgs: [logId]);
+  }
+
+  Future<void> _cacheLocal(List<MaintenanceLog> logs) async {
+    final db = await _dbHelper.database;
+    for (final log in logs) {
+      final data = DatabaseHelper.toSqliteRow(log.toMap());
+      data['id'] = data['id'].toString();
+      await db.insert(
+        'maintenance_logs',
+        data,
+        conflictAlgorithm: sqflite.ConflictAlgorithm.replace,
+      );
+    }
+  }
+
+  Future<List<MaintenanceLog>> _getLocalLogs(String farmerId) async {
+    final db = await _dbHelper.database;
+    final rows = farmerId.isEmpty
+        ? await db.query('maintenance_logs', orderBy: 'log_date DESC')
+        : await db.query(
+            'maintenance_logs',
+            where: 'farmer_id = ?',
+            whereArgs: [farmerId],
+            orderBy: 'log_date DESC',
+          );
+    return rows.map((map) => MaintenanceLog.fromMap(map)).toList();
   }
 }

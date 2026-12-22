@@ -1,13 +1,16 @@
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../../database/database_helper.dart';
 import '../../models/chat_message_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/chat_repository.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_widgets.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -27,11 +30,11 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isUploading = false;
   File? _selectedImageFile;
 
-  final List<String> _quickPrompts = [
-    '🔍 Check Fish Disease Symptoms',
-    '💧 Water pH Drop Treatment',
-    '🍽 Optimal Feed Ratio Guide',
-    '🧪 High Ammonia Prevention',
+  final List<String> _quickPrompts = const [
+    'Water pH drop treatment',
+    'Optimal feed ratio guide',
+    'High ammonia prevention',
+    'Fish gasping for oxygen',
   ];
 
   @override
@@ -49,7 +52,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _loadMessages() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final userId = authProvider.currentUser?.id ?? '00000000-0000-0000-0000-000000000000';
+    final userId = authProvider.currentUser?.id ?? DatabaseHelper.demoFarmerId;
 
     try {
       final msgs = await _chatRepository.getMessages(userId);
@@ -61,6 +64,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _scrollToBottom();
       }
     } catch (e) {
+      debugPrint('Error loading chat messages: $e');
       if (mounted) {
         setState(() {
           _messages = _getInitialWelcomeMessages();
@@ -74,9 +78,10 @@ class _ChatScreenState extends State<ChatScreen> {
     return [
       ChatMessage(
         id: 'msg-welcome-1',
-        senderId: 'vet-ai-consultant',
-        content: 'Hello! I am your AI Aquaculture & Veterinary Specialist 🐟🩺\nHow can I assist your fish farm today?',
-        timestamp: DateTime.now().subtract(const Duration(minutes: 5)),
+        senderId: DatabaseHelper.demoVetId,
+        content:
+            'Hello! I am ${DatabaseHelper.demoVetName}, your aquaculture veterinary specialist.\nAsk me about water quality, feed ratios, or attach a fish photo for review.',
+        timestamp: DateTime.now(),
       ),
     ];
   }
@@ -86,7 +91,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
+          duration: const Duration(milliseconds: 280),
           curve: Curves.easeOut,
         );
       }
@@ -98,34 +103,35 @@ class _ChatScreenState extends State<ChatScreen> {
     if (text.isEmpty && _selectedImageFile == null) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final senderId = authProvider.currentUser?.id ?? '00000000-0000-0000-0000-000000000000';
+    final senderId = authProvider.currentUser?.id ?? DatabaseHelper.demoFarmerId;
 
     if (predefinedText == null) {
       _textController.clear();
     }
 
-    final userMsg = ChatMessage(
-      id: 'msg-${DateTime.now().millisecondsSinceEpoch}',
-      senderId: senderId,
-      content: text,
-      imageUrl: _selectedImageFile != null ? 'local:${_selectedImageFile!.path}' : null,
-      messageType: _selectedImageFile != null ? MessageType.image : MessageType.text,
-      timestamp: DateTime.now(),
-    );
-
-    setState(() {
-      _isUploading = true;
-    });
+    setState(() => _isUploading = true);
 
     try {
       if (_selectedImageFile != null) {
-        await _chatRepository.sendImageMessage(senderId, _selectedImageFile!);
+        await _chatRepository.sendImageMessage(
+          senderId,
+          _selectedImageFile!,
+          caption: text,
+        );
       } else {
         await _chatRepository.sendTextMessage(senderId, text);
       }
       await _loadMessages();
     } catch (e) {
       debugPrint('Error sending message: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not send message: $e'),
+            backgroundColor: AppColors.accentDanger,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -139,16 +145,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _handlePickImage(ImageSource source) async {
     try {
-      final XFile? pickedFile = await _picker.pickImage(
+      final pickedFile = await _picker.pickImage(
         source: source,
         imageQuality: 85,
         maxWidth: 1200,
       );
 
-      if (pickedFile != null) {
-        setState(() {
-          _selectedImageFile = File(pickedFile.path);
-        });
+      if (pickedFile != null && mounted) {
+        setState(() => _selectedImageFile = File(pickedFile.path));
       }
     } catch (e) {
       debugPrint('Error picking image: $e');
@@ -157,33 +161,23 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUserId = Provider.of<AuthProvider>(context, listen: false).currentUser?.id ?? '00000000-0000-0000-0000-000000000000';
+    final currentUserId =
+        Provider.of<AuthProvider>(context, listen: false).currentUser?.id ??
+            DatabaseHelper.demoFarmerId;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          // Vet Header Bar (Dark Glassmorphism)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.25),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
+          GlassCard(
+            margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            borderRadius: 20,
             child: Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                  child: const Icon(Icons.support_agent_rounded, color: Color(0xFF06B6D4)),
+                  backgroundColor: AppColors.accentCyan.withValues(alpha: 0.18),
+                  child: const Icon(Icons.support_agent_rounded, color: AppColors.accentCyan),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -191,22 +185,31 @@ class _ChatScreenState extends State<ChatScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Farmer-Vet AI Consultant',
+                        DatabaseHelper.demoVetName,
                         style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
                       Row(
                         children: [
-                          Container(width: 6, height: 6, decoration: const BoxDecoration(color: Color(0xFF10B981), shape: BoxShape.circle)),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: AppColors.accentEmerald,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Online • Instant Diagnostics & Photo Inspection',
-                              style: GoogleFonts.poppins(fontSize: 11, color: Colors.white60),
+                              'Aquaculture Vet • SQLite Demo Consultation',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -219,129 +222,127 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
 
-          // Messages List
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: Color(0xFF06B6D4)))
+                ? const Center(child: CircularProgressIndicator(color: AppColors.accentCyan))
                 : ListView.builder(
                     controller: _scrollController,
+                    physics: const BouncingScrollPhysics(),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     itemCount: _messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = _messages[index];
-                      return _buildChatBubble(msg, currentUserId);
-                    },
+                    itemBuilder: (context, index) => _buildChatBubble(_messages[index], currentUserId),
                   ),
           ),
 
-          // Quick Diagnostic Prompt Chips (Dark Glassmorphism)
-          Container(
+          // Quick prompt chips
+          SizedBox(
             height: 40,
-            margin: const EdgeInsets.symmetric(vertical: 6),
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: _quickPrompts.length,
-              itemBuilder: (context, index) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ActionChip(
-                    backgroundColor: const Color(0xFF1E293B).withValues(alpha: 0.9),
-                    side: BorderSide(color: const Color(0xFF06B6D4).withValues(alpha: 0.4)),
-                    label: Text(
-                      _quickPrompts[index],
-                      style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF06B6D4)),
+              itemBuilder: (context, index) => Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ActionChip(
+                  backgroundColor: AppColors.surfaceElevated,
+                  side: BorderSide(color: AppColors.accentCyan.withValues(alpha: 0.35)),
+                  label: Text(
+                    _quickPrompts[index],
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.accentCyan,
                     ),
-                    onPressed: () => _handleSendText(_quickPrompts[index]),
                   ),
-                );
-              },
+                  onPressed: () => _handleSendText(_quickPrompts[index]),
+                ),
+              ),
             ),
           ),
 
-          // Selected Image Preview Badge
           if (_selectedImageFile != null)
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            GlassCard(
+              margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
+              borderRadius: 16,
               child: Row(
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.file(_selectedImageFile!, width: 50, height: 50, fit: BoxFit.cover),
+                    child: Image.file(
+                      _selectedImageFile!,
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Photo attached for Vet review',
-                      style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
+                      'Photo attached for vet review',
+                      style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.cancel_rounded, color: Colors.redAccent),
+                    icon: const Icon(Icons.cancel_rounded, color: AppColors.accentDanger),
                     onPressed: () => setState(() => _selectedImageFile = null),
                   ),
                 ],
               ),
             ),
 
-          // Chat Input Area (Dark Glassmorphism)
-          Container(
-            padding: const EdgeInsets.all(12),
-            margin: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E293B).withValues(alpha: 0.90),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.25),
-                  blurRadius: 20,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.photo_camera_rounded, color: Color(0xFF06B6D4)),
-                  onPressed: () => _handlePickImage(ImageSource.camera),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.image_outlined, color: Color(0xFF06B6D4)),
-                  onPressed: () => _handlePickImage(ImageSource.gallery),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _textController,
-                    style: GoogleFonts.poppins(fontSize: 14, color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: 'Ask vet or describe symptoms...',
-                      hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 13),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          SafeArea(
+            top: false,
+            child: GlassCard(
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              borderRadius: 24,
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.photo_camera_rounded, color: AppColors.accentCyan),
+                    onPressed: () => _handlePickImage(ImageSource.camera),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.image_outlined, color: AppColors.accentCyan),
+                    onPressed: () => _handlePickImage(ImageSource.gallery),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: _textController,
+                      style: GoogleFonts.poppins(fontSize: 13.5, color: Colors.white),
+                      decoration: const InputDecoration(
+                        hintText: 'Ask vet or describe symptoms...',
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onSubmitted: (_) => _handleSendText(),
                     ),
-                    onSubmitted: (_) => _handleSendText(),
                   ),
-                ),
-                Container(
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF0284C7),
-                    shape: BoxShape.circle,
+                  Container(
+                    decoration: const BoxDecoration(
+                      color: AppColors.accentBlue,
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      icon: _isUploading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.send_rounded, color: Colors.white, size: 19),
+                      onPressed: _isUploading ? null : () => _handleSendText(),
+                    ),
                   ),
-                  child: IconButton(
-                    icon: _isUploading
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-                    onPressed: () => _handleSendText(),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -350,7 +351,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildChatBubble(ChatMessage msg, String currentUserId) {
-    final isMe = msg.senderId != 'vet-ai-consultant';
+    final isMe = msg.senderId == currentUserId;
     final timeFormat = DateFormat('hh:mm a').format(msg.timestamp);
 
     return Align(
@@ -358,9 +359,9 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
-          color: isMe ? const Color(0xFF0284C7) : const Color(0xFF1E293B).withValues(alpha: 0.90),
+          color: isMe ? AppColors.accentBlue : AppColors.surfaceElevated,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(18),
             topRight: const Radius.circular(18),
@@ -368,15 +369,8 @@ class _ChatScreenState extends State<ChatScreen> {
             bottomRight: Radius.circular(isMe ? 4 : 18),
           ),
           border: Border.all(
-            color: isMe ? const Color(0xFF0284C7) : Colors.white.withValues(alpha: 0.12),
+            color: isMe ? AppColors.accentSky.withValues(alpha: 0.45) : AppColors.border,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.2),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -385,17 +379,17 @@ class _ChatScreenState extends State<ChatScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  isMe ? Icons.person : Icons.support_agent_rounded,
-                  size: 14,
-                  color: isMe ? Colors.white70 : const Color(0xFF06B6D4),
+                  isMe ? Icons.person_rounded : Icons.support_agent_rounded,
+                  size: 13,
+                  color: isMe ? Colors.white70 : AppColors.accentCyan,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 5),
                 Text(
-                  isMe ? 'Farmer' : 'Vet Consultant',
+                  isMe ? 'You' : '${DatabaseHelper.demoVetName} • Vet',
                   style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: isMe ? Colors.white70 : const Color(0xFF06B6D4),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: isMe ? Colors.white70 : AppColors.accentCyan,
                   ),
                 ),
               ],
@@ -403,27 +397,43 @@ class _ChatScreenState extends State<ChatScreen> {
             const SizedBox(height: 6),
             if (msg.imageUrl != null && msg.imageUrl!.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8.0),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: msg.imageUrl!.startsWith('local:')
-                      ? Image.file(File(msg.imageUrl!.replaceFirst('local:', '')), height: 160, width: double.infinity, fit: BoxFit.cover)
+                      ? Image.file(
+                          File(msg.imageUrl!.replaceFirst('local:', '')),
+                          height: 160,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox(
+                            height: 90,
+                            child: Center(
+                              child: Icon(Icons.broken_image_rounded, color: AppColors.textMuted),
+                            ),
+                          ),
+                        )
                       : CachedNetworkImage(
                           imageUrl: msg.imageUrl!,
                           height: 160,
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          placeholder: (context, url) => Container(color: Colors.grey.shade900, child: const Center(child: CircularProgressIndicator())),
+                          placeholder: (_, __) => const SizedBox(
+                            height: 120,
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
+                          errorWidget: (_, __, ___) => const SizedBox(
+                            height: 90,
+                            child: Center(
+                              child: Icon(Icons.broken_image_rounded, color: AppColors.textMuted),
+                            ),
+                          ),
                         ),
                 ),
               ),
             Text(
               msg.content ?? '',
-              style: GoogleFonts.poppins(
-                fontSize: 13.5,
-                color: Colors.white,
-                height: 1.4,
-              ),
+              style: GoogleFonts.poppins(fontSize: 13.5, color: Colors.white, height: 1.4),
             ),
             const SizedBox(height: 4),
             Align(
@@ -432,7 +442,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 timeFormat,
                 style: GoogleFonts.poppins(
                   fontSize: 10,
-                  color: Colors.white60,
+                  color: isMe ? Colors.white70 : AppColors.textMuted,
                 ),
               ),
             ),

@@ -1,20 +1,27 @@
+import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
+import '../database/database_helper.dart';
+import '../models/announcement_model.dart';
+import '../models/chat_message_model.dart';
+import '../models/fish_stock_model.dart';
+import '../models/pond_model.dart';
+import '../models/water_quality_model.dart';
 import '../providers/auth_provider.dart';
+import '../repositories/announcement_repository.dart';
+import '../repositories/chat_repository.dart';
 import '../repositories/pond_repository.dart';
 import '../repositories/stock_repository.dart';
+import '../repositories/user_repository.dart';
 import '../repositories/water_quality_repository.dart';
-import '../repositories/chat_repository.dart';
-import '../models/pond_model.dart';
-import '../models/fish_stock_model.dart';
-import '../models/water_quality_model.dart';
-import '../models/chat_message_model.dart';
-import '../models/announcement_model.dart';
-import '../repositories/announcement_repository.dart';
+import '../services/supabase_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_widgets.dart';
 import 'login_screen.dart';
 
 class VetDashboardScreen extends StatefulWidget {
@@ -35,39 +42,51 @@ class _VetDashboardScreenState extends State<VetDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final List<Widget> screens = [
-      const _VetOverviewTab(),
-      const _VetAnalyticsTab(),
-      const _VetChatListTab(),
+    final isDemo = SupabaseService.instance.isDemoMode;
+    const screens = [
+      _VetOverviewTab(),
+      _VetAnalyticsTab(),
+      _VetChatListTab(),
     ];
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
-        elevation: 0,
-        centerTitle: false,
+        backgroundColor: AppColors.canvas,
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(7),
               decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withValues(alpha: 0.2),
+                color: AppColors.accentEmerald.withValues(alpha: 0.16),
                 shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
+                border: Border.all(color: AppColors.accentEmerald.withValues(alpha: 0.4)),
               ),
-              child: const Icon(Icons.medical_services_rounded, color: Color(0xFF10B981), size: 22),
+              child: const Icon(
+                Icons.medical_services_rounded,
+                color: AppColors.accentEmerald,
+                size: 20,
+              ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                _titles[_currentIndex],
-                style: GoogleFonts.poppins(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                  color: Colors.white,
-                ),
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _titles[_currentIndex],
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 17,
+                      color: AppColors.textPrimary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    isDemo ? 'Veterinary Desk • Demo SQLite' : 'Veterinary Desk • Cloud Sync',
+                    style: GoogleFonts.poppins(fontSize: 10.5, color: AppColors.textSecondary),
+                  ),
+                ],
               ),
             ),
           ],
@@ -77,14 +96,12 @@ class _VetDashboardScreenState extends State<VetDashboardScreen> {
             icon: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
+                color: Colors.white.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                border: Border.all(color: AppColors.border),
               ),
-              child: const Icon(Icons.person_rounded, color: Colors.white, size: 20),
+              child: const Icon(Icons.person_rounded, color: AppColors.textPrimary, size: 19),
             ),
-            color: const Color(0xFF1E293B),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             onSelected: (val) async {
               if (val == 'logout') {
                 final auth = Provider.of<AuthProvider>(context, listen: false);
@@ -103,48 +120,82 @@ class _VetDashboardScreenState extends State<VetDashboardScreen> {
                 value: 'logout',
                 child: Row(
                   children: [
-                    const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 20),
+                    const Icon(Icons.logout_rounded, color: AppColors.accentDanger, size: 20),
                     const SizedBox(width: 10),
-                    Text('Sign Out', style: GoogleFonts.poppins(color: Colors.redAccent, fontWeight: FontWeight.w600)),
+                    Text(
+                      'Sign Out',
+                      style: GoogleFonts.poppins(
+                        color: AppColors.accentDanger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
         ],
       ),
-      body: screens[_currentIndex],
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF0F172A),
-        indicatorColor: const Color(0xFF10B981).withValues(alpha: 0.2),
-        height: 70,
-        selectedIndex: _currentIndex,
-        onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_rounded, color: Colors.white60),
-            selectedIcon: Icon(Icons.dashboard_rounded, color: Color(0xFF10B981)),
-            label: 'Overview',
+      body: AppBackground(
+        glowColor: AppColors.accentEmerald,
+        child: screens[_currentIndex],
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: AppColors.canvas,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: NavigationBarTheme(
+          data: NavigationBarThemeData(
+            indicatorColor: AppColors.accentEmerald.withValues(alpha: 0.24),
+            labelTextStyle: WidgetStateProperty.resolveWith((states) {
+              final selected = states.contains(WidgetState.selected);
+              return GoogleFonts.poppins(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? AppColors.accentEmerald : AppColors.textSecondary,
+              );
+            }),
+            iconTheme: WidgetStateProperty.resolveWith((states) {
+              final selected = states.contains(WidgetState.selected);
+              return IconThemeData(
+                color: selected ? AppColors.accentEmerald : AppColors.textSecondary,
+                size: selected ? 24 : 22,
+              );
+            }),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.insights_rounded, color: Colors.white60),
-            selectedIcon: Icon(Icons.insights_rounded, color: Color(0xFF10B981)),
-            label: 'Analytics',
+          child: NavigationBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            selectedIndex: _currentIndex,
+            onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.dashboard_outlined),
+                selectedIcon: Icon(Icons.dashboard_rounded),
+                label: 'Overview',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.insights_outlined),
+                selectedIcon: Icon(Icons.insights_rounded),
+                label: 'Analytics',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.chat_bubble_outline_rounded),
+                selectedIcon: Icon(Icons.chat_rounded),
+                label: 'Chats',
+              ),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.chat_rounded, color: Colors.white60),
-            selectedIcon: Icon(Icons.chat_rounded, color: Color(0xFF10B981)),
-            label: 'Chats',
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
 // ==========================================
-// 1. VET OVERVIEW TAB — Summary Cards
+// 1. VET OVERVIEW TAB
 // ==========================================
 class _VetOverviewTab extends StatefulWidget {
   const _VetOverviewTab();
@@ -168,6 +219,7 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
   double _avgOxygen = 0;
   int _waterReadingCount = 0;
   List<Map<String, dynamic>> _pondSummaries = [];
+  List<Announcement> _announcements = [];
 
   @override
   void initState() {
@@ -176,33 +228,33 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
   }
 
   Future<void> _loadVetOverview() async {
-    setState(() => _isLoading = true);
     try {
-      // Fetch all ponds (vet can see all farmers — using a broad query)
-      final ponds = await _pondRepo.getByFarmerId(''); // Empty string to get all
-      _totalPonds = ponds.length;
+      final ponds = await _pondRepo.getByFarmerId('');
+      final announcements = await _announcementRepo.getAnnouncements();
 
       int totalFish = 0;
       double totalBiomass = 0;
-      double phSum = 0, tempSum = 0, oxygenSum = 0;
+      double phSum = 0;
+      double tempSum = 0;
+      double oxygenSum = 0;
       int wqCount = 0;
-      List<Map<String, dynamic>> summaries = [];
+      final summaries = <Map<String, dynamic>>[];
 
-      for (var pond in ponds) {
+      for (final pond in ponds) {
         if (pond.id == null) continue;
         final stocks = await _stockRepo.getByPondId(pond.id!);
         final wqReadings = await _wqRepo.getByPondId(pond.id!, limit: 5);
 
         int pondFish = 0;
         double pondBiomass = 0;
-        for (var s in stocks) {
+        for (final s in stocks) {
           pondFish += s.quantity;
           pondBiomass += s.quantity * s.averageWeight;
         }
         totalFish += pondFish;
         totalBiomass += pondBiomass;
 
-        for (var r in wqReadings) {
+        for (final r in wqReadings) {
           phSum += r.ph;
           tempSum += r.temperature;
           oxygenSum += r.dissolvedOxygen;
@@ -218,166 +270,174 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
         });
       }
 
-      _totalFish = totalFish;
-      _totalBiomass = totalBiomass;
-      _waterReadingCount = wqCount;
-      if (wqCount > 0) {
-        _avgPh = phSum / wqCount;
-        _avgTemp = tempSum / wqCount;
-        _avgOxygen = oxygenSum / wqCount;
+      if (mounted) {
+        setState(() {
+          _totalPonds = ponds.length;
+          _totalFish = totalFish;
+          _totalBiomass = totalBiomass;
+          _waterReadingCount = wqCount;
+          _avgPh = wqCount > 0 ? phSum / wqCount : 0;
+          _avgTemp = wqCount > 0 ? tempSum / wqCount : 0;
+          _avgOxygen = wqCount > 0 ? oxygenSum / wqCount : 0;
+          _pondSummaries = summaries;
+          _announcements = announcements;
+          _isLoading = false;
+        });
       }
-      _pondSummaries = summaries;
     } catch (e) {
       debugPrint('VetOverview error: $e');
-    } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  void _showCreateAnnouncementModal() {
+  Future<void> _showCreateAnnouncementModal() async {
     final titleController = TextEditingController();
     final descController = TextEditingController();
     String selectedSeverity = 'medium';
 
-    showModalBottomSheet(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0F172A),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) {
-          return Container(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-              top: 24,
-              left: 24,
-              right: 24,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.campaign_rounded, color: Color(0xFFF59E0B)),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+            top: 22,
+            left: 22,
+            right: 22,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentAmber.withValues(alpha: 0.2),
+                        shape: BoxShape.circle,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('New Alert', style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                            Text('Broadcast outbreak or announcement', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60)),
-                          ],
-                        ),
+                      child: const Icon(Icons.campaign_rounded, color: AppColors.accentAmber),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'New Broadcast Alert',
+                            style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Notify farmers of outbreaks or water advisories',
+                            style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  TextField(
-                    controller: titleController,
-                    style: GoogleFonts.poppins(color: Colors.white, fontSize: 14),
-                    decoration: InputDecoration(
-                      labelText: 'Title',
-                      labelStyle: GoogleFonts.poppins(color: Colors.white60),
-                      filled: true,
-                      fillColor: const Color(0xFF1E293B),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Alert Title',
+                    hintText: 'e.g. Dissolved Oxygen Advisory',
                   ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: descController,
-                    maxLines: 3,
-                    style: GoogleFonts.poppins(color: Colors.white, fontSize: 14),
-                    decoration: InputDecoration(
-                      labelText: 'Description',
-                      labelStyle: GoogleFonts.poppins(color: Colors.white60),
-                      filled: true,
-                      fillColor: const Color(0xFF1E293B),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: descController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'Provide actionable steps for farmers...',
                   ),
-                  const SizedBox(height: 16),
-                  Text('Severity', style: GoogleFonts.poppins(fontSize: 13, color: Colors.white)),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    value: selectedSeverity,
-                    dropdownColor: const Color(0xFF1E293B),
-                    style: GoogleFonts.poppins(color: Colors.white),
-                    items: ['low', 'medium', 'high', 'critical'].map((s) => DropdownMenuItem(
-                      value: s,
-                      child: Text(s.toUpperCase(), style: GoogleFonts.poppins()),
-                    )).toList(),
-                    onChanged: (val) => setModalState(() => selectedSeverity = val!),
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: const Color(0xFF1E293B),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: () async {
-                        final auth = Provider.of<AuthProvider>(context, listen: false);
-                        final ann = Announcement(
-                          title: titleController.text,
-                          description: descController.text,
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedSeverity,
+                  dropdownColor: AppColors.surfaceElevated,
+                  decoration: const InputDecoration(labelText: 'Severity Level'),
+                  items: ['low', 'medium', 'high', 'critical']
+                      .map((s) => DropdownMenuItem(value: s, child: Text(s.toUpperCase())))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setModalState(() => selectedSeverity = val);
+                  },
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final title = titleController.text.trim();
+                      final desc = descController.text.trim();
+                      if (title.isEmpty || desc.isEmpty) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('Please enter both a title and description.'),
+                            backgroundColor: AppColors.accentDanger,
+                          ),
+                        );
+                        return;
+                      }
+                      final auth = Provider.of<AuthProvider>(context, listen: false);
+                      await _announcementRepo.addAnnouncement(
+                        Announcement(
+                          title: title,
+                          description: desc,
                           severity: selectedSeverity,
                           createdBy: auth.currentUser?.id,
-                          creatorName: auth.currentUser?.fullName,
+                          creatorName: auth.currentUser?.fullName ?? DatabaseHelper.demoVetName,
+                        ),
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      await _loadVetOverview();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Announcement published to farmer dashboards.'),
+                            backgroundColor: AppColors.accentEmerald,
+                          ),
                         );
-                        await _announcementRepo.addAnnouncement(ann);
-                        if (context.mounted) {
-                          Navigator.pop(context);
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Announcement created successfully.')));
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      child: Text('Broadcast Announcement', style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.white)),
-                    ),
+                      }
+                    },
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: const Text('Broadcast Announcement'),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.accentEmerald),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
+
+    titleController.dispose();
+    descController.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)));
+      return const Center(child: CircularProgressIndicator(color: AppColors.accentEmerald));
     }
 
     return RefreshIndicator(
       onRefresh: _loadVetOverview,
-      color: const Color(0xFF10B981),
-      backgroundColor: const Color(0xFF0F172A),
+      color: AppColors.accentEmerald,
+      backgroundColor: AppColors.surfaceElevated,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        padding: const EdgeInsets.fromLTRB(18, 10, 18, 40),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 36),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Welcome Banner
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -387,30 +447,41 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                border: Border.all(color: AppColors.accentEmerald.withValues(alpha: 0.3)),
               ),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(13),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(18),
+                      color: AppColors.accentEmerald.withValues(alpha: 0.28),
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Icon(Icons.medical_services_rounded, color: Color(0xFF6EE7B7), size: 32),
+                    child: const Icon(
+                      Icons.medical_services_rounded,
+                      color: Color(0xFF6EE7B7),
+                      size: 30,
+                    ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Veterinary Dashboard',
-                          style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                          'Veterinary Command',
+                          style: GoogleFonts.poppins(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
                         ),
                         Text(
-                          'Monitor fish health, water quality & farmer activity',
-                          style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF6EE7B7)),
+                          'Monitor pond health, water metrics & farmer chats',
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            color: const Color(0xFFA7F3D0),
+                          ),
                         ),
                       ],
                     ),
@@ -418,106 +489,157 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            
-            // Create Announcement Button
+            const SizedBox(height: 14),
+
             SizedBox(
               width: double.infinity,
               height: 48,
               child: ElevatedButton.icon(
                 onPressed: _showCreateAnnouncementModal,
                 icon: const Icon(Icons.add_alert_rounded, size: 20),
-                label: Text('Broadcast Alert / Announcement', style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+                label: const Text('Broadcast Alert / Announcement'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFF59E0B),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  backgroundColor: AppColors.accentAmber,
+                  foregroundColor: const Color(0xFF1E1B18),
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // Stat Cards Row 1
             Row(
               children: [
-                Expanded(child: _buildStatCard('Total Ponds', '$_totalPonds', Icons.water_rounded, const Color(0xFF06B6D4))),
+                Expanded(
+                  child: MetricTile(
+                    title: 'Total Ponds',
+                    value: '$_totalPonds',
+                    icon: Icons.water_rounded,
+                    color: AppColors.accentCyan,
+                  ),
+                ),
                 const SizedBox(width: 12),
-                Expanded(child: _buildStatCard('Total Fish', '$_totalFish', Icons.phishing_rounded, const Color(0xFF8B5CF6))),
+                Expanded(
+                  child: MetricTile(
+                    title: 'Total Fish',
+                    value: NumberFormat.decimalPattern().format(_totalFish),
+                    icon: Icons.phishing_rounded,
+                    color: AppColors.accentPurple,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _buildStatCard('Biomass', '${_totalBiomass.toStringAsFixed(1)} kg', Icons.scale_rounded, const Color(0xFFF59E0B))),
+                Expanded(
+                  child: MetricTile(
+                    title: 'Biomass',
+                    value: '${_totalBiomass.toStringAsFixed(0)} kg',
+                    icon: Icons.scale_rounded,
+                    color: AppColors.accentAmber,
+                  ),
+                ),
                 const SizedBox(width: 12),
-                Expanded(child: _buildStatCard('Water Tests', '$_waterReadingCount', Icons.science_rounded, const Color(0xFF10B981))),
+                Expanded(
+                  child: MetricTile(
+                    title: 'Water Tests',
+                    value: '$_waterReadingCount',
+                    icon: Icons.science_rounded,
+                    color: AppColors.accentEmerald,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // Average Water Quality
-            if (_waterReadingCount > 0)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                ),
+            if (_waterReadingCount > 0) ...[
+              GlassCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Average Water Quality', style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                    Text('Across all monitored ponds', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60)),
+                    const SectionHeader(
+                      title: 'Average Water Quality',
+                      subtitle: 'Aggregated across monitored ponds',
+                    ),
                     const SizedBox(height: 18),
-                    Wrap(
-                      alignment: WrapAlignment.spaceAround,
-                      spacing: 16,
-                      runSpacing: 16,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _buildGaugeItem('pH', _avgPh.toStringAsFixed(1), (_avgPh / 10).clamp(0, 1), const Color(0xFF06B6D4)),
-                        _buildGaugeItem('Temp °C', '${_avgTemp.toStringAsFixed(1)}°', (_avgTemp / 40).clamp(0, 1), const Color(0xFFF59E0B)),
-                        _buildGaugeItem('O₂ mg/L', _avgOxygen.toStringAsFixed(1), (_avgOxygen / 10).clamp(0, 1), const Color(0xFF10B981)),
+                        _buildGaugeItem(
+                          'pH',
+                          _avgPh.toStringAsFixed(1),
+                          (_avgPh / 14).clamp(0.0, 1.0),
+                          AppColors.accentCyan,
+                        ),
+                        _buildGaugeItem(
+                          'Temp °C',
+                          '${_avgTemp.toStringAsFixed(1)}°',
+                          (_avgTemp / 40).clamp(0.0, 1.0),
+                          AppColors.accentAmber,
+                        ),
+                        _buildGaugeItem(
+                          'O₂ mg/L',
+                          _avgOxygen.toStringAsFixed(1),
+                          (_avgOxygen / 10).clamp(0.0, 1.0),
+                          AppColors.accentEmerald,
+                        ),
                       ],
                     ),
                   ],
                 ),
               ),
-            const SizedBox(height: 20),
+              const SizedBox(height: 18),
+            ],
 
-            // Per-Pond Health Summary
-            Text('Pond Health Summary', style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+            const SectionHeader(
+              title: 'Pond Health Summary',
+              subtitle: 'Auto-flagged from latest water quality readings',
+            ),
             const SizedBox(height: 12),
-            ..._pondSummaries.map((summary) => _buildPondHealthCard(summary)),
+            ..._pondSummaries.map(_buildPondHealthCard),
+
+            if (_announcements.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SectionHeader(
+                title: 'Recent Broadcasts',
+                subtitle: '${_announcements.length} active alert${_announcements.length == 1 ? '' : 's'}',
+              ),
+              const SizedBox(height: 12),
+              ..._announcements.take(3).map((ann) {
+                final color = switch (ann.severity.toLowerCase()) {
+                  'critical' || 'high' => AppColors.accentDanger,
+                  'medium' => AppColors.accentAmber,
+                  _ => AppColors.accentEmerald,
+                };
+                return GlassCard(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  borderColor: color.withValues(alpha: 0.25),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              ann.title,
+                              style: GoogleFonts.poppins(fontSize: 13.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          StatusPill(label: ann.severity.toUpperCase(), color: color),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        ann.description,
+                        style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.80),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(height: 10),
-          Text(value, style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white)),
-          Text(title, style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60)),
-        ],
       ),
     );
   }
@@ -526,25 +648,29 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
     return Column(
       children: [
         SizedBox(
-          width: 70,
-          height: 70,
+          width: 72,
+          height: 72,
           child: Stack(
             fit: StackFit.expand,
             children: [
               CircularProgressIndicator(
                 value: percent,
                 strokeWidth: 7,
-                backgroundColor: color.withValues(alpha: 0.15),
+                backgroundColor: color.withValues(alpha: 0.14),
                 color: color,
+                strokeCap: StrokeCap.round,
               ),
               Center(
-                child: Text(value, style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white)),
+                child: Text(
+                  value,
+                  style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 8),
-        Text(title, style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70)),
+        Text(title, style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary)),
       ],
     );
   }
@@ -556,30 +682,26 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
     final int fishCount = summary['fishCount'];
     final double biomass = summary['biomass'];
 
-    Color healthColor = const Color(0xFF10B981);
+    Color healthColor = AppColors.accentEmerald;
     String healthLabel = 'HEALTHY';
 
     if (wq != null) {
       if (wq.ph < 6.0 || wq.ph > 9.0 || wq.dissolvedOxygen < 4.0) {
-        healthColor = Colors.redAccent;
+        healthColor = AppColors.accentDanger;
         healthLabel = 'CRITICAL';
       } else if (wq.ph < 6.5 || wq.ph > 8.5 || wq.dissolvedOxygen < 5.0 || wq.temperature > 32) {
-        healthColor = const Color(0xFFF59E0B);
+        healthColor = AppColors.accentAmber;
         healthLabel = 'ATTENTION';
       }
     } else {
-      healthColor = Colors.white38;
+      healthColor = AppColors.textMuted;
       healthLabel = 'NO DATA';
     }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: healthColor.withValues(alpha: 0.3)),
-      ),
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      borderColor: healthColor.withValues(alpha: 0.32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -588,42 +710,39 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: healthColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(14),
+                  color: healthColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(13),
                 ),
-                child: Icon(Icons.water_drop_rounded, color: healthColor, size: 24),
+                child: Icon(Icons.water_drop_rounded, color: healthColor, size: 22),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(pond.name, style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
-                    Text(pond.location, style: GoogleFonts.poppins(fontSize: 11, color: Colors.white60)),
+                    Text(
+                      pond.name,
+                      style: GoogleFonts.poppins(fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      pond.location,
+                      style: GoogleFonts.poppins(fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: healthColor.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: healthColor.withValues(alpha: 0.4)),
-                ),
-                child: Text(healthLabel, style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.bold, color: healthColor)),
-              ),
+              StatusPill(label: healthLabel, color: healthColor),
             ],
           ),
-          const SizedBox(height: 14),
-          Divider(color: Colors.white.withValues(alpha: 0.08)),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
           const SizedBox(height: 10),
-
           Wrap(
-            spacing: 20,
-            runSpacing: 12,
+            spacing: 18,
+            runSpacing: 10,
             children: [
               _buildMiniStat(Icons.phishing_rounded, '$fishCount pcs', 'Stock'),
-              _buildMiniStat(Icons.scale_rounded, '${biomass.toStringAsFixed(1)} kg', 'Biomass'),
+              _buildMiniStat(Icons.scale_rounded, '${biomass.toStringAsFixed(0)} kg', 'Biomass'),
               if (wq != null) ...[
                 _buildMiniStat(Icons.thermostat_rounded, '${wq.temperature.toStringAsFixed(1)}°C', 'Temp'),
                 _buildMiniStat(Icons.water_rounded, 'pH ${wq.ph.toStringAsFixed(1)}', 'pH'),
@@ -631,25 +750,17 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
               ],
             ],
           ),
-
           if (stocks.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Text('Species:', style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white54)),
-            const SizedBox(height: 4),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 6,
-              children: stocks.map((s) => Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF06B6D4).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '${s.species} (${s.quantity})',
-                  style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF06B6D4)),
-                ),
-              )).toList(),
+              children: stocks
+                  .map((s) => StatusPill(
+                        label: '${s.species} (${s.quantity})',
+                        color: AppColors.accentCyan,
+                      ))
+                  .toList(),
             ),
           ],
         ],
@@ -660,17 +771,17 @@ class _VetOverviewTabState extends State<_VetOverviewTab> {
   Widget _buildMiniStat(IconData icon, String value, String label) {
     return Column(
       children: [
-        Icon(icon, size: 18, color: Colors.white54),
-        const SizedBox(height: 4),
-        Text(value, style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-        Text(label, style: GoogleFonts.poppins(fontSize: 10, color: Colors.white38)),
+        Icon(icon, size: 17, color: AppColors.textSecondary),
+        const SizedBox(height: 3),
+        Text(value, style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w700)),
+        Text(label, style: GoogleFonts.poppins(fontSize: 10, color: AppColors.textMuted)),
       ],
     );
   }
 }
 
 // ==========================================
-// 2. VET ANALYTICS TAB — Charts & Trends
+// 2. VET ANALYTICS TAB
 // ==========================================
 class _VetAnalyticsTab extends StatefulWidget {
   const _VetAnalyticsTab();
@@ -689,13 +800,13 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
   Map<String, double> _speciesBiomass = {};
   Map<String, int> _pondFishCount = {};
 
-  final List<Color> _chartColors = [
-    const Color(0xFF06B6D4),
-    const Color(0xFF8B5CF6),
-    const Color(0xFFF59E0B),
-    const Color(0xFF10B981),
-    const Color(0xFFEC4899),
-    const Color(0xFFEF4444),
+  final List<Color> _chartColors = const [
+    AppColors.accentCyan,
+    AppColors.accentPurple,
+    AppColors.accentAmber,
+    AppColors.accentEmerald,
+    AppColors.accentPink,
+    AppColors.accentDanger,
   ];
 
   @override
@@ -705,33 +816,37 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
   }
 
   Future<void> _loadAnalytics() async {
-    setState(() => _isLoading = true);
     try {
       final ponds = await _pondRepo.getByFarmerId('');
-      Map<String, double> biomassMap = {};
-      Map<String, int> fishMap = {};
-      List<WaterQualityReading> allReadings = [];
+      final biomassMap = <String, double>{};
+      final fishMap = <String, int>{};
+      final allReadings = <WaterQualityReading>[];
 
-      for (var p in ponds) {
+      for (final p in ponds) {
         if (p.id == null) continue;
         final stocks = await _stockRepo.getByPondId(p.id!);
         final readings = await _wqRepo.getByPondId(p.id!, limit: 20);
         allReadings.addAll(readings);
 
         int pondCount = 0;
-        for (var s in stocks) {
-          biomassMap[s.species] = (biomassMap[s.species] ?? 0) + (s.quantity * s.averageWeight);
+        for (final s in stocks) {
+          biomassMap[s.species] =
+              (biomassMap[s.species] ?? 0) + (s.quantity * s.averageWeight);
           pondCount += s.quantity;
         }
         fishMap[p.name] = pondCount;
       }
 
-      _allReadings = allReadings..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
-      _speciesBiomass = biomassMap;
-      _pondFishCount = fishMap;
+      if (mounted) {
+        setState(() {
+          _allReadings = allReadings..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+          _speciesBiomass = biomassMap;
+          _pondFishCount = fishMap;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       debugPrint('VetAnalytics error: $e');
-    } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -739,80 +854,56 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)));
+      return const Center(child: CircularProgressIndicator(color: AppColors.accentEmerald));
     }
 
     return RefreshIndicator(
       onRefresh: _loadAnalytics,
-      color: const Color(0xFF10B981),
-      backgroundColor: const Color(0xFF0F172A),
+      color: AppColors.accentEmerald,
+      backgroundColor: AppColors.surfaceElevated,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        padding: const EdgeInsets.fromLTRB(18, 10, 18, 40),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 36),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Water Quality Trend Chart
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Water Quality Trends', style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                  Text('pH, Temperature, & Dissolved Oxygen across all ponds', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60)),
-                  const SizedBox(height: 20),
+                  const SectionHeader(
+                    title: 'Water Quality Trends',
+                    subtitle: 'pH, temperature & dissolved oxygen over time',
+                  ),
+                  const SizedBox(height: 18),
                   if (_allReadings.isNotEmpty)
-                    SizedBox(
-                      height: 220,
-                      child: LineChart(_buildWaterTrendData()),
-                    )
+                    SizedBox(height: 220, child: LineChart(_buildWaterTrendData()))
                   else
-                    Container(
-                      height: 140,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A).withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Center(
-                        child: Text('No water quality data yet.', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white54)),
-                      ),
-                    ),
+                    const Center(child: Text('No water quality data yet.')),
                   const SizedBox(height: 14),
                   Wrap(
-                    alignment: WrapAlignment.spaceAround,
-                    spacing: 12,
-                    runSpacing: 12,
+                    alignment: WrapAlignment.center,
+                    spacing: 16,
                     children: [
-                      _buildLegendItem('pH', const Color(0xFF06B6D4)),
-                      _buildLegendItem('Temp °C', const Color(0xFFF59E0B)),
-                      _buildLegendItem('O₂ mg/L', const Color(0xFF10B981)),
+                      _buildLegendItem('pH', AppColors.accentCyan),
+                      _buildLegendItem('Temp °C', AppColors.accentAmber),
+                      _buildLegendItem('O₂ mg/L', AppColors.accentEmerald),
                     ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // Species Biomass Pie Chart
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Species Biomass Distribution', style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                  Text('Weight distribution across all species', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60)),
-                  const SizedBox(height: 20),
+                  const SectionHeader(
+                    title: 'Species Biomass Distribution',
+                    subtitle: 'Proportional weight across stocked species',
+                  ),
+                  const SizedBox(height: 18),
                   if (_speciesBiomass.isNotEmpty) ...[
                     SizedBox(
                       height: 200,
@@ -820,73 +911,49 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
                         PieChartData(
                           borderData: FlBorderData(show: false),
                           sectionsSpace: 3,
-                          centerSpaceRadius: 40,
+                          centerSpaceRadius: 42,
                           sections: _buildPieSections(),
                         ),
                       ),
                     ),
                     const SizedBox(height: 14),
                     Wrap(
-                      spacing: 16,
+                      spacing: 14,
                       runSpacing: 8,
                       alignment: WrapAlignment.center,
-                      children: _speciesBiomass.entries.toList().asMap().entries.map((entry) {
-                        final color = _chartColors[entry.key % _chartColors.length];
-                        return _buildLegendItem('${entry.value.key} (${entry.value.value.toStringAsFixed(0)} kg)', color);
-                      }).toList(),
+                      children: _speciesBiomass.entries
+                          .toList()
+                          .asMap()
+                          .entries
+                          .map((entry) => _buildLegendItem(
+                                '${entry.value.key} (${entry.value.value.toStringAsFixed(0)} kg)',
+                                _chartColors[entry.key % _chartColors.length],
+                              ))
+                          .toList(),
                     ),
                   ] else
-                    Container(
-                      height: 140,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A).withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Center(
-                        child: Text('No stock data registered yet.', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white54)),
-                      ),
-                    ),
+                    const Center(child: Text('No stock data registered yet.')),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // Fish Count Per Pond Bar Chart
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Fish Per Pond', style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                  Text('Total fish count per registered pond', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60)),
-                  const SizedBox(height: 20),
+                  const SectionHeader(
+                    title: 'Fish Count Per Pond',
+                    subtitle: 'Headcount distribution by unit',
+                  ),
+                  const SizedBox(height: 18),
                   if (_pondFishCount.isNotEmpty)
-                    SizedBox(
-                      height: 200,
-                      child: BarChart(_buildBarData()),
-                    )
+                    SizedBox(height: 210, child: BarChart(_buildBarData()))
                   else
-                    Container(
-                      height: 140,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A).withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Center(
-                        child: Text('No pond data yet.', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white54)),
-                      ),
-                    ),
+                    const Center(child: Text('No pond data yet.')),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
           ],
         ),
       ),
@@ -898,7 +965,7 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
     final tempSpots = <FlSpot>[];
     final doSpots = <FlSpot>[];
 
-    for (int i = 0; i < _allReadings.length; i++) {
+    for (var i = 0; i < _allReadings.length; i++) {
       final r = _allReadings[i];
       phSpots.add(FlSpot(i.toDouble(), r.ph));
       tempSpots.add(FlSpot(i.toDouble(), r.temperature));
@@ -909,10 +976,10 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
       gridData: FlGridData(
         show: true,
         drawVerticalLine: false,
-        getDrawingHorizontalLine: (value) => FlLine(color: Colors.white.withValues(alpha: 0.08), strokeWidth: 1),
+        getDrawingHorizontalLine: (_) =>
+            FlLine(color: Colors.white.withValues(alpha: 0.08), strokeWidth: 1),
       ),
       titlesData: FlTitlesData(
-        show: true,
         rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         bottomTitles: AxisTitles(
@@ -921,9 +988,11 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
             reservedSize: 22,
             getTitlesWidget: (val, meta) {
               final idx = val.toInt();
-              if (idx >= 0 && idx < _allReadings.length && idx % 3 == 0) {
-                return Text(DateFormat('d/M').format(_allReadings[idx].recordedAt),
-                    style: GoogleFonts.poppins(fontSize: 9, color: Colors.white38));
+              if (idx >= 0 && idx < _allReadings.length && (idx % 2 == 0)) {
+                return Text(
+                  DateFormat('d/M').format(_allReadings[idx].recordedAt),
+                  style: GoogleFonts.poppins(fontSize: 9, color: AppColors.textMuted),
+                );
               }
               return const SizedBox.shrink();
             },
@@ -932,17 +1001,19 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
         leftTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
-            reservedSize: 32,
-            getTitlesWidget: (val, meta) =>
-                Text(val.toInt().toString(), style: GoogleFonts.poppins(fontSize: 10, color: Colors.white38)),
+            reservedSize: 30,
+            getTitlesWidget: (val, meta) => Text(
+              val.toInt().toString(),
+              style: GoogleFonts.poppins(fontSize: 10, color: AppColors.textMuted),
+            ),
           ),
         ),
       ),
       borderData: FlBorderData(show: false),
       lineBarsData: [
-        _buildLine(phSpots, const Color(0xFF06B6D4)),
-        _buildLine(tempSpots, const Color(0xFFF59E0B)),
-        _buildLine(doSpots, const Color(0xFF10B981)),
+        _buildLine(phSpots, AppColors.accentCyan),
+        _buildLine(tempSpots, AppColors.accentAmber),
+        _buildLine(doSpots, AppColors.accentEmerald),
       ],
     );
   }
@@ -952,64 +1023,77 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
       spots: spots,
       isCurved: true,
       color: color,
-      barWidth: 3,
+      barWidth: 2.8,
       isStrokeCapRound: true,
       dotData: const FlDotData(show: true),
-      belowBarData: BarAreaData(show: true, color: color.withValues(alpha: 0.1)),
+      belowBarData: BarAreaData(show: true, color: color.withValues(alpha: 0.08)),
     );
   }
 
   List<PieChartSectionData> _buildPieSections() {
     final entries = _speciesBiomass.entries.toList();
-    final total = entries.fold(0.0, (sum, e) => sum + e.value);
+    final total = entries.fold<double>(0, (sum, e) => sum + e.value);
     return List.generate(entries.length, (i) {
       final pct = total > 0 ? (entries[i].value / total * 100).toStringAsFixed(0) : '0';
-      final color = _chartColors[i % _chartColors.length];
       return PieChartSectionData(
-        color: color,
+        color: _chartColors[i % _chartColors.length],
         value: entries[i].value,
         title: '$pct%',
-        radius: 45,
-        titleStyle: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+        radius: 44,
+        titleStyle: GoogleFonts.poppins(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+        ),
       );
     });
   }
 
   BarChartData _buildBarData() {
     final entries = _pondFishCount.entries.toList();
+    final maxCount = entries.fold<int>(0, (m, e) => e.value > m ? e.value : m);
+    final maxY = maxCount > 0 ? maxCount.toDouble() * 1.2 : 10.0;
+
     return BarChartData(
-      barTouchData: BarTouchData(enabled: true),
+      maxY: maxY,
       gridData: FlGridData(
         show: true,
         drawVerticalLine: false,
-        getDrawingHorizontalLine: (val) => FlLine(color: Colors.white.withValues(alpha: 0.06), strokeWidth: 1),
+        getDrawingHorizontalLine: (_) =>
+            FlLine(color: Colors.white.withValues(alpha: 0.06), strokeWidth: 1),
       ),
       titlesData: FlTitlesData(
-        show: true,
         rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         bottomTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
+            reservedSize: 32,
             getTitlesWidget: (val, meta) {
               final idx = val.toInt();
               if (idx >= 0 && idx < entries.length) {
+                final shortName = entries[idx].key.split(' ').take(2).join(' ');
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(entries[idx].key, style: GoogleFonts.poppins(fontSize: 9, color: Colors.white54), overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    shortName,
+                    style: GoogleFonts.poppins(fontSize: 9, color: AppColors.textSecondary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 );
               }
               return const SizedBox.shrink();
             },
-            reservedSize: 30,
           ),
         ),
         leftTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
-            reservedSize: 36,
-            getTitlesWidget: (val, meta) =>
-                Text(val.toInt().toString(), style: GoogleFonts.poppins(fontSize: 10, color: Colors.white38)),
+            reservedSize: 38,
+            getTitlesWidget: (val, meta) => Text(
+              val.toInt().toString(),
+              style: GoogleFonts.poppins(fontSize: 10, color: AppColors.textMuted),
+            ),
           ),
         ),
       ),
@@ -1022,11 +1106,11 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
             BarChartRodData(
               toY: entries[i].value.toDouble(),
               color: color,
-              width: 20,
+              width: 22,
               borderRadius: BorderRadius.circular(6),
               backDrawRodData: BackgroundBarChartRodData(
                 show: true,
-                toY: entries.map((e) => e.value).reduce((a, b) => a > b ? a : b).toDouble() * 1.2,
+                toY: maxY,
                 color: color.withValues(alpha: 0.08),
               ),
             ),
@@ -1040,16 +1124,20 @@ class _VetAnalyticsTabState extends State<_VetAnalyticsTab> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 6),
-        Text(label, style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.white70)),
+        Text(label, style: GoogleFonts.poppins(fontSize: 11, color: AppColors.textSecondary)),
       ],
     );
   }
 }
 
 // ==========================================
-// 3. VET CHAT LIST TAB — Farmer Conversations
+// 3. VET CHAT LIST TAB
 // ==========================================
 class _VetChatListTab extends StatefulWidget {
   const _VetChatListTab();
@@ -1060,10 +1148,13 @@ class _VetChatListTab extends StatefulWidget {
 
 class _VetChatListTabState extends State<_VetChatListTab> {
   final ChatRepository _chatRepo = ChatRepository();
+  final UserRepository _userRepo = UserRepository();
+  final TextEditingController _replyController = TextEditingController();
+
   bool _isLoading = true;
   Map<String, List<ChatMessage>> _conversationsBySender = {};
+  Map<String, String> _userNames = {};
   String? _selectedConversation;
-  final TextEditingController _replyController = TextEditingController();
 
   @override
   void initState() {
@@ -1078,26 +1169,42 @@ class _VetChatListTabState extends State<_VetChatListTab> {
   }
 
   Future<void> _loadChats() async {
-    setState(() => _isLoading = true);
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final vetId = authProvider.currentUser?.id ?? 'vet-001';
+      final vetId = authProvider.currentUser?.id ?? DatabaseHelper.demoVetId;
       final messages = await _chatRepo.getMessages(vetId, isVet: true);
+      final users = await _userRepo.getAllUsers();
 
-      // Group messages by the non-vet user
-      Map<String, List<ChatMessage>> grouped = {};
-      for (var m in messages) {
-        final farmerKey = m.senderId == vetId ? (m.receiverId ?? 'unknown') : m.senderId;
-        if (farmerKey == vetId) continue;
+      final names = <String, String>{};
+      for (final u in users) {
+        if (u.id != null) names[u.id!] = u.fullName;
+      }
+
+      final grouped = <String, List<ChatMessage>>{};
+      for (final m in messages) {
+        final farmerKey = m.senderId == vetId ? (m.receiverId ?? '') : m.senderId;
+        if (farmerKey.isEmpty || farmerKey == vetId) continue;
         grouped.putIfAbsent(farmerKey, () => []).add(m);
       }
 
-      _conversationsBySender = grouped;
+      if (mounted) {
+        setState(() {
+          _userNames = names;
+          _conversationsBySender = grouped;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       debugPrint('VetChat error: $e');
-    } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  String _displayFarmerName(String farmerId) {
+    final resolved = _userNames[farmerId];
+    if (resolved != null && resolved.isNotEmpty) return resolved;
+    final short = farmerId.length > 8 ? farmerId.substring(0, 8) : farmerId;
+    return 'Farmer ($short)';
   }
 
   Future<void> _sendReply(String farmerId) async {
@@ -1105,16 +1212,16 @@ class _VetChatListTabState extends State<_VetChatListTab> {
     if (text.isEmpty) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final vetId = authProvider.currentUser?.id ?? 'vet-001';
+    final vetId = authProvider.currentUser?.id ?? DatabaseHelper.demoVetId;
 
     try {
-      await _chatRepo.sendTextMessage(vetId, text);
+      await _chatRepo.sendTextMessage(vetId, text, receiverId: farmerId);
       _replyController.clear();
-      _loadChats();
+      await _loadChats();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.accentDanger),
         );
       }
     }
@@ -1123,7 +1230,7 @@ class _VetChatListTabState extends State<_VetChatListTab> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)));
+      return const Center(child: CircularProgressIndicator(color: AppColors.accentEmerald));
     }
 
     if (_selectedConversation != null) {
@@ -1132,47 +1239,46 @@ class _VetChatListTabState extends State<_VetChatListTab> {
 
     return RefreshIndicator(
       onRefresh: _loadChats,
-      color: const Color(0xFF10B981),
-      backgroundColor: const Color(0xFF0F172A),
+      color: AppColors.accentEmerald,
+      backgroundColor: AppColors.surfaceElevated,
       child: _conversationsBySender.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.chat_bubble_outline_rounded, size: 48, color: Colors.white24),
-                  const SizedBox(height: 12),
-                  Text('No farmer conversations yet.', style: GoogleFonts.poppins(fontSize: 14, color: Colors.white54)),
-                  Text('Farmers will appear here when they send messages.', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white38)),
-                ],
-              ),
+          ? ListView(
+              padding: const EdgeInsets.all(20),
+              children: const [
+                EmptyStateCard(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  title: 'No farmer conversations yet',
+                  description: 'Farmers will appear here when they send a question or disease referral.',
+                ),
+              ],
             )
           : ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 40),
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 36),
               itemCount: _conversationsBySender.length,
               itemBuilder: (context, index) {
                 final farmerId = _conversationsBySender.keys.elementAt(index);
                 final messages = _conversationsBySender[farmerId]!;
                 final lastMsg = messages.last;
+                final farmerName = _displayFarmerName(farmerId);
 
                 return InkWell(
                   onTap: () => setState(() => _selectedConversation = farmerId),
                   borderRadius: BorderRadius.circular(20),
-                  child: Container(
+                  child: GlassCard(
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                    ),
+                    borderRadius: 20,
                     child: Row(
                       children: [
                         CircleAvatar(
-                          backgroundColor: const Color(0xFF06B6D4).withValues(alpha: 0.2),
+                          backgroundColor: AppColors.accentCyan.withValues(alpha: 0.18),
                           child: Text(
-                            farmerId.isNotEmpty ? farmerId[0].toUpperCase() : 'F',
-                            style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: const Color(0xFF06B6D4)),
+                            farmerName[0].toUpperCase(),
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.accentCyan,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -1181,13 +1287,19 @@ class _VetChatListTabState extends State<_VetChatListTab> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Farmer ${farmerId.substring(0, farmerId.length > 8 ? 8 : farmerId.length)}...',
-                                style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
+                                farmerName,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
                                 lastMsg.content ?? 'Shared an image',
-                                style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60),
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 1,
                               ),
@@ -1199,19 +1311,12 @@ class _VetChatListTabState extends State<_VetChatListTab> {
                           children: [
                             Text(
                               DateFormat('HH:mm').format(lastMsg.timestamp),
-                              style: GoogleFonts.poppins(fontSize: 11, color: Colors.white38),
+                              style: GoogleFonts.poppins(fontSize: 11, color: AppColors.textMuted),
                             ),
-                            Container(
-                              margin: const EdgeInsets.only(top: 4),
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '${messages.length}',
-                                style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.bold, color: const Color(0xFF10B981)),
-                              ),
+                            const SizedBox(height: 4),
+                            StatusPill(
+                              label: '${messages.length}',
+                              color: AppColors.accentEmerald,
                             ),
                           ],
                         ),
@@ -1226,43 +1331,53 @@ class _VetChatListTabState extends State<_VetChatListTab> {
 
   Widget _buildConversationView(String farmerId) {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final vetId = authProvider.currentUser?.id ?? 'vet-001';
+    final vetId = authProvider.currentUser?.id ?? DatabaseHelper.demoVetId;
     final messages = _conversationsBySender[farmerId] ?? [];
+    final farmerName = _displayFarmerName(farmerId);
 
     return Column(
       children: [
-        // Chat header with back button
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-          ),
+        GlassCard(
+          margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          borderRadius: 18,
           child: Row(
             children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back_ios_rounded, color: Colors.white70, size: 20),
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
                 onPressed: () => setState(() => _selectedConversation = null),
               ),
               CircleAvatar(
-                backgroundColor: const Color(0xFF06B6D4).withValues(alpha: 0.2),
+                backgroundColor: AppColors.accentCyan.withValues(alpha: 0.18),
                 radius: 18,
-                child: Text(farmerId[0].toUpperCase(), style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: const Color(0xFF06B6D4))),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
                 child: Text(
-                  'Farmer Chat',
-                  style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                  farmerName[0].toUpperCase(),
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.accentCyan,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      farmerName,
+                      style: GoogleFonts.poppins(fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      '${messages.length} messages',
+                      style: GoogleFonts.poppins(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
 
-        // Messages
         Expanded(
           child: ListView.builder(
             physics: const BouncingScrollPhysics(),
@@ -1270,70 +1385,84 @@ class _VetChatListTabState extends State<_VetChatListTab> {
             itemCount: messages.length,
             itemBuilder: (context, index) {
               final msg = messages[index];
-              // Ensure we are comparing correctly against the logged in Vet ID
               final isMe = msg.senderId == vetId;
-              
+
               return Align(
                 alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
                   decoration: BoxDecoration(
                     color: isMe
-                        ? const Color(0xFF10B981).withValues(alpha: 0.3)
-                        : const Color(0xFF1E293B).withValues(alpha: 0.95),
+                        ? AppColors.accentEmerald.withValues(alpha: 0.24)
+                        : AppColors.surfaceElevated,
                     borderRadius: BorderRadius.only(
                       topLeft: const Radius.circular(18),
                       topRight: const Radius.circular(18),
-                      bottomLeft: isMe ? const Radius.circular(18) : const Radius.circular(4),
-                      bottomRight: isMe ? const Radius.circular(4) : const Radius.circular(18),
+                      bottomLeft: Radius.circular(isMe ? 18 : 4),
+                      bottomRight: Radius.circular(isMe ? 4 : 18),
                     ),
                     border: Border.all(
-                      color: isMe 
-                          ? const Color(0xFF10B981).withValues(alpha: 0.5)
-                          : Colors.white.withValues(alpha: 0.1),
-                      width: 1,
+                      color: isMe
+                          ? AppColors.accentEmerald.withValues(alpha: 0.45)
+                          : AppColors.border,
                     ),
                   ),
                   child: Column(
                     crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (!isMe)
-                            Icon(Icons.person, size: 14, color: Colors.white70),
-                          if (!isMe) const SizedBox(width: 4),
-                          Text(
-                            isMe ? 'You (Vet)' : 'Farmer',
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: isMe ? const Color(0xFF10B981) : Colors.white70,
-                            ),
-                          ),
-                          if (isMe) const SizedBox(width: 4),
-                          if (isMe)
-                            Icon(Icons.support_agent_rounded, size: 14, color: const Color(0xFF10B981)),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
                       Text(
-                        msg.content ?? '', 
+                        isMe ? 'You (Vet)' : farmerName,
                         style: GoogleFonts.poppins(
-                          fontSize: 13, 
-                          color: Colors.white,
-                          fontWeight: isMe ? FontWeight.w500 : FontWeight.w400,
-                        )
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: isMe ? AppColors.accentEmerald : AppColors.accentCyan,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      if (msg.imageUrl != null && msg.imageUrl!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: msg.imageUrl!.startsWith('local:')
+                                ? Image.file(
+                                    File(msg.imageUrl!.replaceFirst('local:', '')),
+                                    height: 150,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.broken_image_rounded,
+                                      size: 40,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  )
+                                : CachedNetworkImage(
+                                    imageUrl: msg.imageUrl!,
+                                    height: 150,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => const SizedBox(
+                                      height: 120,
+                                      child: Center(child: CircularProgressIndicator()),
+                                    ),
+                                    errorWidget: (_, __, ___) => const Icon(
+                                      Icons.broken_image_rounded,
+                                      size: 40,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      Text(
+                        msg.content ?? '',
+                        style: GoogleFonts.poppins(fontSize: 13.5, color: Colors.white, height: 1.35),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         DateFormat('HH:mm').format(msg.timestamp),
-                        style: GoogleFonts.poppins(
-                          fontSize: 10, 
-                          color: isMe ? Colors.white70 : Colors.white38
-                        ),
+                        style: GoogleFonts.poppins(fontSize: 10, color: AppColors.textMuted),
                       ),
                     ],
                   ),
@@ -1343,45 +1472,39 @@ class _VetChatListTabState extends State<_VetChatListTab> {
           ),
         ),
 
-        // Reply Input
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0F172A),
-            border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _replyController,
-                  style: GoogleFonts.poppins(color: Colors.white, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: 'Reply to farmer...',
-                    hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 14),
-                    filled: true,
-                    fillColor: const Color(0xFF1E293B),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide.none,
+        SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            decoration: BoxDecoration(
+              color: AppColors.canvas,
+              border: Border(top: BorderSide(color: AppColors.border)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _replyController,
+                    onSubmitted: (_) => _sendReply(farmerId),
+                    decoration: const InputDecoration(
+                      hintText: 'Reply to farmer...',
+                      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              IconButton(
-                onPressed: () => _sendReply(farmerId),
-                icon: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981),
-                    borderRadius: BorderRadius.circular(14),
+                const SizedBox(width: 10),
+                Container(
+                  decoration: const BoxDecoration(
+                    color: AppColors.accentEmerald,
+                    shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                  child: IconButton(
+                    onPressed: () => _sendReply(farmerId),
+                    icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

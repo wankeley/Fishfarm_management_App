@@ -13,9 +13,9 @@ class DiagnosisRepository {
   Future<List<Disease>> getAllDiseases() async {
     final db = await _dbHelper.database;
     final diseases = await db.query('diseases');
-    
+
     final List<Disease> result = [];
-    for (var diseaseMap in diseases) {
+    for (final diseaseMap in diseases) {
       final symptoms = await _getSymptomsForDisease(diseaseMap['id'] as int);
       result.add(Disease.fromMap(diseaseMap, symptoms: symptoms));
     }
@@ -47,32 +47,44 @@ class DiagnosisRepository {
     return results.map((map) => Symptom.fromMap(map)).toList();
   }
 
-  /// Diagnose diseases based on selected symptom IDs
+  /// Diagnose diseases based on selected symptom IDs.
   Future<List<Disease>> diagnoseBySymptoms(List<int> symptomIds) async {
+    final matches = await diagnoseWithScores(symptomIds);
+    return matches.map((m) => m.disease).toList();
+  }
+
+  /// Diagnose diseases and include how many symptoms matched for confidence display.
+  Future<List<DiagnosisMatch>> diagnoseWithScores(List<int> symptomIds) async {
     if (symptomIds.isEmpty) return [];
 
     final db = await _dbHelper.database;
     final placeholders = symptomIds.map((_) => '?').join(',');
-    
-    // Find diseases that have at least one of the selected symptoms
+
     final results = await db.rawQuery('''
-      SELECT DISTINCT d.*, COUNT(ds.symptom_id) as match_count
+      SELECT d.*, COUNT(ds.symptom_id) as match_count
       FROM diseases d
       INNER JOIN disease_symptoms ds ON d.id = ds.disease_id
       WHERE ds.symptom_id IN ($placeholders)
       GROUP BY d.id
-      ORDER BY match_count DESC
+      ORDER BY match_count DESC, d.name ASC
     ''', symptomIds);
 
-    final List<Disease> diseases = [];
-    for (var diseaseMap in results) {
-      final symptoms = await _getSymptomsForDisease(diseaseMap['id'] as int);
-      diseases.add(Disease.fromMap(diseaseMap, symptoms: symptoms));
+    final matches = <DiagnosisMatch>[];
+    for (final diseaseMap in results) {
+      final diseaseId = diseaseMap['id'] as int;
+      final matchCount = (diseaseMap['match_count'] as num).toInt();
+      final symptoms = await _getSymptomsForDisease(diseaseId);
+      final disease = Disease.fromMap(diseaseMap, symptoms: symptoms);
+      matches.add(DiagnosisMatch(
+        disease: disease,
+        matchedSymptoms: matchCount,
+        totalSymptoms: symptoms.length,
+      ));
     }
-    return diseases;
+    return matches;
   }
 
-  /// Search diseases by name
+  /// Search diseases by name.
   Future<List<Disease>> searchDiseases(String query) async {
     final db = await _dbHelper.database;
     final results = await db.query(
@@ -82,26 +94,26 @@ class DiagnosisRepository {
     );
 
     final List<Disease> diseases = [];
-    for (var diseaseMap in results) {
+    for (final diseaseMap in results) {
       final symptoms = await _getSymptomsForDisease(diseaseMap['id'] as int);
       diseases.add(Disease.fromMap(diseaseMap, symptoms: symptoms));
     }
     return diseases;
   }
 
-  /// Add a new symptom
+  /// Add a new symptom.
   Future<Symptom> addSymptom(String name) async {
     final db = await _dbHelper.database;
     final id = await db.insert('symptoms', {'name': name});
     return Symptom(id: id, name: name);
   }
 
-  /// Add a new disease with symptoms
+  /// Add a new disease with symptoms.
   Future<Disease> addDisease(Disease disease, List<int> symptomIds) async {
     final db = await _dbHelper.database;
     final diseaseId = await db.insert('diseases', disease.toMap()..remove('id'));
-    
-    for (var symptomId in symptomIds) {
+
+    for (final symptomId in symptomIds) {
       await db.insert('disease_symptoms', {
         'disease_id': diseaseId,
         'symptom_id': symptomId,

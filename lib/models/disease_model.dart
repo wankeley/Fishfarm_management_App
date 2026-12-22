@@ -64,3 +64,18 @@ class Symptom {
     );
   }
 }
+
+class DiagnosisMatch {
+  final Disease disease;
+  final int matchedSymptoms;
+  final int totalSymptoms;
+
+  const DiagnosisMatch({
+    required this.disease,
+    required this.matchedSymptoms,
+    required this.totalSymptoms,
+  });
+
+  double get confidence =>
+      totalSymptoms > 0 ? matchedSymptoms / totalSymptoms : 0.0;
+}

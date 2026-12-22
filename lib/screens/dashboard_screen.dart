@@ -1,26 +1,33 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:fl_chart/fl_chart.dart';
 
+import '../database/database_helper.dart';
+import '../models/announcement_model.dart';
+import '../models/feeding_schedule_model.dart';
+import '../models/maintenance_log_model.dart';
+import '../models/pond_model.dart';
+import '../models/water_quality_model.dart';
 import '../providers/auth_provider.dart';
-import '../repositories/pond_repository.dart';
-import '../repositories/stock_repository.dart';
-import '../repositories/schedule_repository.dart';
-import '../repositories/water_quality_repository.dart';
 import '../repositories/announcement_repository.dart';
 import '../repositories/chat_repository.dart';
-import '../models/pond_model.dart';
-import '../models/fish_stock_model.dart';
-import '../models/feeding_schedule_model.dart';
-import '../models/water_quality_model.dart';
-import '../models/announcement_model.dart';
+import '../repositories/maintenance_repository.dart';
+import '../repositories/pond_repository.dart';
+import '../repositories/schedule_repository.dart';
+import '../repositories/stock_repository.dart';
+import '../repositories/water_quality_repository.dart';
+import '../services/connectivity_service.dart';
 import '../services/notification_service.dart';
-import 'login_screen.dart';
-import 'ponds/pond_list_screen.dart';
+import '../services/supabase_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_widgets.dart';
 import 'chat/chat_screen.dart';
-import 'onboarding/video_onboarding_screen.dart';
 import 'disease_diagnostic_screen.dart';
+import 'login_screen.dart';
+import 'onboarding/video_onboarding_screen.dart';
+import 'ponds/pond_list_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -31,13 +38,9 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int _currentIndex = 0;
+  final ValueNotifier<int> _refreshNotifier = ValueNotifier<int>(0);
 
-  final List<Widget> _screens = [
-    const AnalyticsHomeTab(),
-    const PondListScreen(),
-    const FeedingSchedulerTab(),
-    const ChatScreen(),
-  ];
+  late final List<Widget> _screens;
 
   final List<String> _titles = [
     'Aqua Analytics',
@@ -47,50 +50,132 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _screens = [
+      AnalyticsHomeTab(
+        refreshNotifier: _refreshNotifier,
+        onNavigateTab: _selectTab,
+        onDataChanged: _triggerRefresh,
+      ),
+      PondListScreen(
+        refreshNotifier: _refreshNotifier,
+        onDataChanged: _triggerRefresh,
+      ),
+      FeedingSchedulerTab(
+        refreshNotifier: _refreshNotifier,
+        onDataChanged: _triggerRefresh,
+      ),
+      const ChatScreen(),
+    ];
+  }
+
+  @override
+  void dispose() {
+    _refreshNotifier.dispose();
+    super.dispose();
+  }
+
+  void _selectTab(int index) {
+    setState(() => _currentIndex = index);
+    if (index == 0 || index == 2) {
+      _refreshNotifier.value++;
+    }
+  }
+
+  void _triggerRefresh() {
+    _refreshNotifier.value++;
+  }
+
+  Future<void> _confirmResetDemoData() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset Demo Data?'),
+        content: const Text(
+          'This restores the pre-loaded SQLite demo ponds, fish stocks, water readings, schedules, maintenance tasks, and vet messages.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accentAmber),
+            child: const Text('Reset Demo'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await DatabaseHelper.instance.resetDemoData();
+      _triggerRefresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('SQLite demo data restored.'),
+            backgroundColor: AppColors.accentEmerald,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isDemo = SupabaseService.instance.isDemoMode;
+
     return Scaffold(
-      extendBodyBehindAppBar: false,
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
-        elevation: 0,
-        centerTitle: false,
+        backgroundColor: AppColors.canvas,
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(7),
               decoration: BoxDecoration(
-                color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
+                color: AppColors.accentCyan.withValues(alpha: 0.16),
                 shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF06B6D4).withValues(alpha: 0.4)),
+                border: Border.all(color: AppColors.accentCyan.withValues(alpha: 0.4)),
               ),
-              child: const Icon(Icons.water_drop_rounded, color: Color(0xFF06B6D4), size: 22),
+              child: const Icon(
+                Icons.water_drop_rounded,
+                color: AppColors.accentCyan,
+                size: 20,
+              ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                _titles[_currentIndex],
-                style: GoogleFonts.poppins(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                  color: Colors.white,
-                ),
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _titles[_currentIndex],
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 17,
+                      color: AppColors.textPrimary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    isDemo ? 'AquaFarm Pro • Demo SQLite' : 'AquaFarm Pro • Cloud Sync',
+                    style: GoogleFonts.poppins(
+                      fontSize: 10.5,
+                      color: AppColors.textSecondary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            icon: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
-              child: const Icon(Icons.ondemand_video_rounded, color: Colors.white, size: 20),
-            ),
+            icon: _buildAppBarAction(Icons.ondemand_video_rounded),
             tooltip: 'Tutorial Videos',
             onPressed: () {
               Navigator.push(
@@ -100,22 +185,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
           ),
           PopupMenuButton<String>(
-            icon: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
-              child: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 20),
-            ),
+            icon: _buildAppBarAction(Icons.more_vert_rounded),
             onSelected: (value) async {
               if (value == 'logout') {
                 await Provider.of<AuthProvider>(context, listen: false).logout();
                 if (context.mounted) {
-                  Navigator.pushReplacement(
+                  Navigator.pushAndRemoveUntil(
                     context,
                     MaterialPageRoute(builder: (context) => const LoginScreen()),
+                    (route) => false,
                   );
                 }
               } else if (value == 'tutorials') {
@@ -123,6 +201,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   context,
                   MaterialPageRoute(builder: (context) => const VideoOnboardingScreen()),
                 );
+              } else if (value == 'reset_demo') {
+                await _confirmResetDemoData();
               }
             },
             itemBuilder: (context) => [
@@ -130,43 +210,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 value: 'tutorials',
                 child: Row(
                   children: [
-                    const Icon(Icons.play_circle_fill, color: Color(0xFF0284C7)),
+                    const Icon(Icons.play_circle_fill_rounded, color: AppColors.accentCyan, size: 20),
                     const SizedBox(width: 10),
-                    Text('Onboarding Guides', style: GoogleFonts.poppins()),
+                    Text('Onboarding Guides', style: GoogleFonts.poppins(fontSize: 13)),
                   ],
                 ),
               ),
+              if (isDemo)
+                PopupMenuItem(
+                  value: 'reset_demo',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.restore_rounded, color: AppColors.accentAmber, size: 20),
+                      const SizedBox(width: 10),
+                      Text('Reset Demo Data', style: GoogleFonts.poppins(fontSize: 13)),
+                    ],
+                  ),
+                ),
               const PopupMenuDivider(),
               PopupMenuItem(
                 value: 'logout',
                 child: Row(
                   children: [
-                    const Icon(Icons.logout, color: Colors.redAccent),
+                    const Icon(Icons.logout_rounded, color: AppColors.accentDanger, size: 20),
                     const SizedBox(width: 10),
-                    Text('Logout', style: GoogleFonts.poppins(color: Colors.redAccent)),
+                    Text(
+                      'Sign Out',
+                      style: GoogleFonts.poppins(fontSize: 13, color: AppColors.accentDanger),
+                    ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
         ],
       ),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFF0F172A),
-              const Color(0xFF0284C7).withValues(alpha: 0.70),
-              const Color(0xFF0F172A),
-            ],
-            stops: const [0.0, 0.50, 1.0],
-          ),
-        ),
+      body: AppBackground(
         child: IndexedStack(
           index: _currentIndex,
           children: _screens,
@@ -174,74 +254,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF0F172A),
-          border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.4),
-              blurRadius: 16,
-              offset: const Offset(0, -4),
+          color: AppColors.canvas,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _currentIndex,
+          onDestinationSelected: _selectTab,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.analytics_outlined),
+              selectedIcon: Icon(Icons.analytics_rounded),
+              label: 'Analytics',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.water_outlined),
+              selectedIcon: Icon(Icons.water_rounded),
+              label: 'Ponds',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.schedule_outlined),
+              selectedIcon: Icon(Icons.schedule_rounded),
+              label: 'Scheduler',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.chat_bubble_outline_rounded),
+              selectedIcon: Icon(Icons.support_agent_rounded),
+              label: 'Vet Chat',
             ),
           ],
         ),
-        child: NavigationBarTheme(
-          data: NavigationBarThemeData(
-            indicatorColor: const Color(0xFF0284C7).withValues(alpha: 0.35),
-            labelTextStyle: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.selected)) {
-                return GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF06B6D4),
-                );
-              }
-              return GoogleFonts.poppins(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: Colors.white.withValues(alpha: 0.6),
-              );
-            }),
-          ),
-          child: NavigationBar(
-            selectedIndex: _currentIndex,
-            onDestinationSelected: (index) => setState(() => _currentIndex = index),
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.analytics_outlined, color: Colors.white60),
-                selectedIcon: Icon(Icons.analytics_rounded, color: Color(0xFF06B6D4)),
-                label: 'Analytics',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.water_outlined, color: Colors.white60),
-                selectedIcon: Icon(Icons.water_rounded, color: Color(0xFF06B6D4)),
-                label: 'Ponds & Stock',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.schedule_outlined, color: Colors.white60),
-                selectedIcon: Icon(Icons.schedule_rounded, color: Color(0xFF06B6D4)),
-                label: 'Scheduler',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.chat_bubble_outline_rounded, color: Colors.white60),
-                selectedIcon: Icon(Icons.support_agent_rounded, color: Color(0xFF06B6D4)),
-                label: 'Vet Chat',
-              ),
-            ],
-          ),
-        ),
       ),
+    );
+  }
+
+  Widget _buildAppBarAction(IconData icon) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Icon(icon, color: AppColors.textPrimary, size: 19),
     );
   }
 }
 
 // ==========================================
-// 1. ANALYTICS HOME TAB (Live Data & fl_chart Visualizations)
+// 1. ANALYTICS HOME TAB
 // ==========================================
 
 class AnalyticsHomeTab extends StatefulWidget {
-  const AnalyticsHomeTab({super.key});
+  final ValueNotifier<int> refreshNotifier;
+  final ValueChanged<int> onNavigateTab;
+  final VoidCallback onDataChanged;
+
+  const AnalyticsHomeTab({
+    super.key,
+    required this.refreshNotifier,
+    required this.onNavigateTab,
+    required this.onDataChanged,
+  });
 
   @override
   State<AnalyticsHomeTab> createState() => _AnalyticsHomeTabState();
@@ -251,80 +326,108 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
   final PondRepository _pondRepository = PondRepository();
   final StockRepository _stockRepository = StockRepository();
   final ScheduleRepository _scheduleRepository = ScheduleRepository();
+  final WaterQualityRepository _waterQualityRepository = WaterQualityRepository();
+  final MaintenanceRepository _maintenanceRepository = MaintenanceRepository();
   final AnnouncementRepository _announcementRepository = AnnouncementRepository();
   final ChatRepository _chatRepository = ChatRepository();
 
-  int _pondCount = 0;
+  List<Pond> _ponds = [];
   int _stockCount = 0;
   double _totalBiomassKg = 0;
   int _scheduleCount = 0;
-  int _unreadMessagesCount = 0;
+  int _messageCount = 0;
+  double _avgPh = 0;
+  double _avgTemp = 0;
+  double _avgDo = 0;
+  int _waterReadingCount = 0;
   Map<String, double> _speciesBiomassMap = {};
   List<Announcement> _recentAnnouncements = [];
+  List<MaintenanceLog> _maintenanceLogs = [];
   bool _isLoading = true;
   int _touchedPieIndex = -1;
 
   final List<Color> _chartColors = const [
-    Color(0xFF06B6D4), // Cyan
-    Color(0xFF10B981), // Emerald
-    Color(0xFFF59E0B), // Amber
-    Color(0xFF8B5CF6), // Purple
-    Color(0xFFEC4899), // Pink
-    Color(0xFF3B82F6), // Blue
+    AppColors.accentCyan,
+    AppColors.accentEmerald,
+    AppColors.accentAmber,
+    AppColors.accentPurple,
+    AppColors.accentPink,
+    AppColors.accentSky,
   ];
 
   @override
   void initState() {
     super.initState();
+    widget.refreshNotifier.addListener(_loadLiveAppData);
     _loadLiveAppData();
+  }
+
+  @override
+  void dispose() {
+    widget.refreshNotifier.removeListener(_loadLiveAppData);
+    super.dispose();
   }
 
   Future<void> _loadLiveAppData() async {
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final farmerId = authProvider.currentUser?.id ?? '00000000-0000-0000-0000-000000000000';
+      final farmerId = authProvider.currentUser?.id ?? DatabaseHelper.demoFarmerId;
 
       final ponds = await _pondRepository.getByFarmerId(farmerId);
-      _pondCount = ponds.length;
 
       int totalStock = 0;
       double biomassKg = 0;
       int totalSchedules = 0;
+      double phSum = 0;
+      double tempSum = 0;
+      double doSum = 0;
+      int wqCount = 0;
       final Map<String, double> speciesMap = {};
 
-      for (var pond in ponds) {
-        if (pond.id != null) {
-          final stocks = await _stockRepository.getByPondId(pond.id!);
-          for (var stock in stocks) {
-            totalStock += stock.quantity;
-            final weightInKg = stock.averageWeight > 10 ? stock.averageWeight / 1000.0 : stock.averageWeight;
-            final stockBiomass = stock.quantity * weightInKg;
-            biomassKg += stockBiomass;
+      for (final pond in ponds) {
+        if (pond.id == null) continue;
+        final stocks = await _stockRepository.getByPondId(pond.id!);
+        for (final stock in stocks) {
+          totalStock += stock.quantity;
+          final weightInKg =
+              stock.averageWeight > 10 ? stock.averageWeight / 1000.0 : stock.averageWeight;
+          final stockBiomass = stock.quantity * weightInKg;
+          biomassKg += stockBiomass;
 
-            final specName = stock.species.trim().isNotEmpty ? stock.species.trim() : 'Unspecified';
-            speciesMap[specName] = (speciesMap[specName] ?? 0) + stockBiomass;
-          }
+          final specName = stock.species.trim().isNotEmpty ? stock.species.trim() : 'Unspecified';
+          speciesMap[specName] = (speciesMap[specName] ?? 0) + stockBiomass;
+        }
 
-          final schedules = await _scheduleRepository.getByPondId(pond.id!);
-          totalSchedules += schedules.length;
+        final schedules = await _scheduleRepository.getByPondId(pond.id!);
+        totalSchedules += schedules.length;
+
+        final latestWq = await _waterQualityRepository.getLatestByPondId(pond.id!);
+        if (latestWq != null) {
+          phSum += latestWq.ph;
+          tempSum += latestWq.temperature;
+          doSum += latestWq.dissolvedOxygen;
+          wqCount++;
         }
       }
 
-      // Fetch Announcements
       final announcements = await _announcementRepository.getAnnouncements();
-      
-      // Fetch Messages (Mocking unread count based on total messages for demo)
+      final maintenanceLogs = await _maintenanceRepository.getByFarmerId(farmerId);
       final msgs = await _chatRepository.getMessages(farmerId);
-      final unreadCount = msgs.length; // Simply showing count for demo
 
       if (mounted) {
         setState(() {
+          _ponds = ponds;
           _stockCount = totalStock;
           _totalBiomassKg = biomassKg;
           _scheduleCount = totalSchedules;
           _speciesBiomassMap = speciesMap;
           _recentAnnouncements = announcements.take(3).toList();
-          _unreadMessagesCount = unreadCount;
+          _maintenanceLogs = maintenanceLogs.take(5).toList();
+          _messageCount = msgs.length;
+          _waterReadingCount = wqCount;
+          _avgPh = wqCount > 0 ? phSum / wqCount : 0;
+          _avgTemp = wqCount > 0 ? tempSum / wqCount : 0;
+          _avgDo = wqCount > 0 ? doSum / wqCount : 0;
           _isLoading = false;
         });
       }
@@ -334,102 +437,374 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
     }
   }
 
-  // Method _showAddWaterReadingModal removed
+  Future<void> _showLogWaterQualitySheet() async {
+    if (_ponds.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Create a pond first before logging water quality.'),
+          backgroundColor: AppColors.accentAmber,
+        ),
+      );
+      return;
+    }
+
+    String selectedPondId = _ponds.first.id!;
+    final phController = TextEditingController(text: '7.2');
+    final tempController = TextEditingController(text: '27.0');
+    final doController = TextEditingController(text: '6.5');
+    final ammoniaController = TextEditingController(text: '0.03');
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+            top: 22,
+            left: 22,
+            right: 22,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentCyan.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(Icons.science_rounded, color: AppColors.accentCyan),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Log Water Quality Reading',
+                            style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Record live pH, temperature, oxygen & ammonia',
+                            style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Text('Target Pond', style: GoogleFonts.poppins(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedPondId,
+                  dropdownColor: AppColors.surfaceElevated,
+                  items: _ponds
+                      .where((p) => p.id != null)
+                      .map((p) => DropdownMenuItem(value: p.id!, child: Text(p.name)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setModalState(() => selectedPondId = val);
+                  },
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildSheetField(phController, 'pH Level', '7.2'),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildSheetField(tempController, 'Temp (°C)', '27.0'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildSheetField(doController, 'DO (mg/L)', '6.5'),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildSheetField(ammoniaController, 'Ammonia (mg/L)', '0.03'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final ph = double.tryParse(phController.text.trim()) ?? 7.2;
+                      final temp = double.tryParse(tempController.text.trim()) ?? 27.0;
+                      final dissolved = double.tryParse(doController.text.trim()) ?? 6.5;
+                      final ammonia = double.tryParse(ammoniaController.text.trim());
+
+                      await _waterQualityRepository.addReading(
+                        WaterQualityReading(
+                          pondId: selectedPondId,
+                          ph: ph,
+                          temperature: temp,
+                          dissolvedOxygen: dissolved,
+                          ammonia: ammonia,
+                        ),
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      widget.onDataChanged();
+                      await _loadLiveAppData();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Water quality reading saved to SQLite.'),
+                            backgroundColor: AppColors.accentEmerald,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.save_rounded, size: 19),
+                    label: const Text('Save Reading'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    phController.dispose();
+    tempController.dispose();
+    doController.dispose();
+    ammoniaController.dispose();
+  }
+
+  Future<void> _showAddMaintenanceSheet() async {
+    if (_ponds.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Create a pond first before adding maintenance tasks.'),
+          backgroundColor: AppColors.accentAmber,
+        ),
+      );
+      return;
+    }
+
+    String selectedPondId = _ponds.first.id!;
+    String selectedCategory = 'Water Quality';
+    final taskController = TextEditingController();
+    final descController = TextEditingController();
+    final categories = ['Water Quality', 'Equipment', 'Filter & Drainage', 'Stock Health', 'Biosecurity'];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+            top: 22,
+            left: 22,
+            right: 22,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'New Maintenance Task',
+                  style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedPondId,
+                  dropdownColor: AppColors.surfaceElevated,
+                  decoration: const InputDecoration(labelText: 'Pond'),
+                  items: _ponds
+                      .where((p) => p.id != null)
+                      .map((p) => DropdownMenuItem(value: p.id!, child: Text(p.name)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setModalState(() => selectedPondId = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedCategory,
+                  dropdownColor: AppColors.surfaceElevated,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: categories
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setModalState(() => selectedCategory = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: taskController,
+                  decoration: const InputDecoration(
+                    labelText: 'Task Name',
+                    hintText: 'e.g. Clean inlet screen',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes (optional)',
+                    hintText: 'Additional details...',
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final taskName = taskController.text.trim();
+                      if (taskName.isEmpty) return;
+
+                      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+                      final farmerId = authProvider.currentUser?.id ?? DatabaseHelper.demoFarmerId;
+
+                      await _maintenanceRepository.addLog(
+                        MaintenanceLog(
+                          pondId: selectedPondId,
+                          farmerId: farmerId,
+                          taskName: taskName,
+                          category: selectedCategory,
+                          description: descController.text.trim().isEmpty
+                              ? null
+                              : descController.text.trim(),
+                        ),
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      await _loadLiveAppData();
+                    },
+                    icon: const Icon(Icons.add_task_rounded, size: 19),
+                    label: const Text('Add Task'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    taskController.dispose();
+    descController.dispose();
+  }
+
+  Widget _buildSheetField(TextEditingController controller, String label, String hint) {
+    return TextField(
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(labelText: label, hintText: hint),
+    );
+  }
+
+  Future<void> _cycleMaintenanceStatus(MaintenanceLog log) async {
+    if (log.id == null) return;
+    final nextStatus = switch (log.status) {
+      'Pending' => 'In Progress',
+      'In Progress' => 'Completed',
+      _ => 'Pending',
+    };
+    await _maintenanceRepository.updateStatus(log.id!, nextStatus);
+    await _loadLiveAppData();
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = Provider.of<AuthProvider>(context).currentUser;
+    final isDemo = SupabaseService.instance.isDemoMode;
+    final isOnline = ConnectivityService.instance.isOnline;
+
+    final String modeLabel;
+    final Color modeColor;
+    if (!isOnline) {
+      modeLabel = 'Offline • Local SQLite';
+      modeColor = AppColors.accentAmber;
+    } else if (isDemo) {
+      modeLabel = 'Local SQLite Demo';
+      modeColor = AppColors.accentCyan;
+    } else {
+      modeLabel = 'Supabase Live';
+      modeColor = AppColors.accentEmerald;
+    }
 
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: Color(0xFF06B6D4)),
-      );
+      return const Center(child: CircularProgressIndicator(color: AppColors.accentCyan));
     }
 
     return RefreshIndicator(
       onRefresh: _loadLiveAppData,
-      color: const Color(0xFF06B6D4),
-      backgroundColor: const Color(0xFF0F172A),
+      color: AppColors.accentCyan,
+      backgroundColor: AppColors.surfaceElevated,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        padding: const EdgeInsets.fromLTRB(18.0, 10.0, 18.0, 30.0),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 30),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Greeting Banner Card
-            Container(
+            // Greeting Card
+            GlassCard(
               padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.80),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 26,
-                    backgroundColor: const Color(0xFF0284C7).withValues(alpha: 0.2),
-                    child: const Icon(Icons.person_pin_rounded, color: Color(0xFF06B6D4), size: 34),
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppColors.accentCyan, AppColors.accentBlue],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Center(
+                      child: Text(
+                        (user?.fullName.isNotEmpty ?? false)
+                            ? user!.fullName[0].toUpperCase()
+                            : 'F',
+                        style: GoogleFonts.poppins(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Welcome back,', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white70)),
                         Text(
-                          user?.fullName ?? 'Aqua Farmer',
+                          'Welcome back,',
+                          style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                        Text(
+                          user?.fullName ?? DatabaseHelper.demoFarmerName,
                           style: GoogleFonts.poppins(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF10B981),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Supabase Live Data',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                color: const Color(0xFF10B981),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
+                        const SizedBox(height: 5),
+                        StatusPill(label: modeLabel, color: modeColor),
                       ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFF06B6D4).withValues(alpha: 0.4)),
-                    ),
-                    child: Text(
-                      user?.role ?? 'FARMER',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF06B6D4),
-                      ),
                     ),
                   ),
                 ],
@@ -437,24 +812,26 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
             ),
             const SizedBox(height: 16),
 
-            // Key Metric Cards Grid
+            // 2x2 KPI Grid
             Row(
               children: [
                 Expanded(
-                  child: _buildMetricCard(
+                  child: MetricTile(
                     title: 'Active Ponds',
-                    value: '$_pondCount Ponds',
+                    value: '${_ponds.length}',
+                    subtitle: 'Units',
                     icon: Icons.water_rounded,
-                    color: const Color(0xFF06B6D4),
+                    color: AppColors.accentCyan,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _buildMetricCard(
+                  child: MetricTile(
                     title: 'Fish Stock',
-                    value: '$_stockCount Fishes',
+                    value: NumberFormat.decimalPattern().format(_stockCount),
+                    subtitle: 'Head',
                     icon: Icons.phishing_rounded,
-                    color: const Color(0xFF10B981),
+                    color: AppColors.accentEmerald,
                   ),
                 ),
               ],
@@ -463,37 +840,106 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
             Row(
               children: [
                 Expanded(
-                  child: _buildMetricCard(
+                  child: MetricTile(
                     title: 'Total Biomass',
-                    value: '${_totalBiomassKg.toStringAsFixed(1)} kg',
+                    value: '${_totalBiomassKg.toStringAsFixed(0)} kg',
+                    subtitle: 'Est.',
                     icon: Icons.scale_rounded,
-                    color: const Color(0xFF8B5CF6),
+                    color: AppColors.accentPurple,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _buildMetricCard(
-                    title: 'Active Schedules',
-                    value: '$_scheduleCount Timetables',
+                  child: MetricTile(
+                    title: 'Feeding Plans',
+                    value: '$_scheduleCount',
+                    subtitle: 'Saved',
                     icon: Icons.schedule_rounded,
-                    color: const Color(0xFFF59E0B),
+                    color: AppColors.accentAmber,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 20),
-            
-            // QUICK ACTION: DISEASE DIAGNOSTIC
+            const SizedBox(height: 18),
+
+            // Water Quality Card
+            GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionHeader(
+                    title: 'Water Quality Pulse',
+                    subtitle: _waterReadingCount > 0
+                        ? 'Latest avg across $_waterReadingCount pond${_waterReadingCount == 1 ? '' : 's'}'
+                        : 'No readings logged yet',
+                    trailing: TextButton.icon(
+                      onPressed: _showLogWaterQualitySheet,
+                      icon: const Icon(Icons.add_rounded, size: 17, color: AppColors.accentCyan),
+                      label: Text(
+                        'Log',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.accentCyan,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_waterReadingCount > 0)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildWaterGauge(
+                          'pH',
+                          _avgPh.toStringAsFixed(1),
+                          (_avgPh / 14).clamp(0.0, 1.0),
+                          (_avgPh >= 6.5 && _avgPh <= 8.5)
+                              ? AppColors.accentCyan
+                              : AppColors.accentAmber,
+                        ),
+                        _buildWaterGauge(
+                          'Temp °C',
+                          '${_avgTemp.toStringAsFixed(1)}°',
+                          (_avgTemp / 40).clamp(0.0, 1.0),
+                          _avgTemp <= 31 ? AppColors.accentAmber : AppColors.accentDanger,
+                        ),
+                        _buildWaterGauge(
+                          'DO mg/L',
+                          _avgDo.toStringAsFixed(1),
+                          (_avgDo / 10).clamp(0.0, 1.0),
+                          _avgDo >= 5.0 ? AppColors.accentEmerald : AppColors.accentDanger,
+                        ),
+                      ],
+                    )
+                  else
+                    Center(
+                      child: Text(
+                        'Tap "Log" to add your first pH, temperature & oxygen reading.',
+                        style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // Quick Action: Disease Diagnostics
             Container(
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+                  colors: [Color(0xFF7C3AED), Color(0xFF4F46E5)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(22),
                 boxShadow: [
-                  BoxShadow(color: const Color(0xFF8B5CF6).withValues(alpha: 0.4), blurRadius: 12, offset: const Offset(0, 4)),
+                  BoxShadow(
+                    color: AppColors.accentPurple.withValues(alpha: 0.35),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
                 ],
               ),
               child: Material(
@@ -505,26 +951,43 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
                       MaterialPageRoute(builder: (context) => const DiseaseDiagnosticScreen()),
                     );
                   },
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(22),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                     child: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(11),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
+                            color: Colors.white.withValues(alpha: 0.18),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.medical_services_rounded, color: Colors.white, size: 28),
+                          child: const Icon(
+                            Icons.medical_services_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Disease Diagnostics', style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                              Text('Identify diseases from symptoms', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white.withValues(alpha: 0.8))),
+                              Text(
+                                'Disease Diagnostics',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              Text(
+                                'Match fish symptoms & send referrals to a vet',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  color: Colors.white.withValues(alpha: 0.82),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -535,189 +998,213 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
                 ),
               ),
             ),
+            const SizedBox(height: 18),
 
-
-            // MESSAGES & NOTIFICATIONS CARD
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
+            // Maintenance Checklist Card
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Messages & Notifications',
+                  SectionHeader(
+                    title: 'Maintenance Checklist',
+                    subtitle: 'Tap a status badge to advance task progress',
+                    trailing: TextButton.icon(
+                      onPressed: _showAddMaintenanceSheet,
+                      icon: const Icon(Icons.add_rounded, size: 17, color: AppColors.accentEmerald),
+                      label: Text(
+                        'Task',
                         style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.accentEmerald,
                         ),
-                      ),
-                      const Icon(Icons.notifications_active_rounded, color: Color(0xFF06B6D4)),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  InkWell(
-                    onTap: () {
-                      final parent = context.findAncestorStateOfType<_DashboardScreenState>();
-                      if (parent != null) {
-                         parent.setState(() => parent._currentIndex = 3);
-                      }
-                    },
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A).withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                      ),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            backgroundColor: const Color(0xFF06B6D4).withValues(alpha: 0.2),
-                            child: const Icon(Icons.mark_email_unread_rounded, color: Color(0xFF06B6D4)),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '$_unreadMessagesCount Unread Messages',
-                                  style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-                                ),
-                                Text(
-                                  'From AI Vet Consultant',
-                                  style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right_rounded, color: Colors.white54),
-                        ],
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  if (_maintenanceLogs.isEmpty)
+                    Text(
+                      'No maintenance tasks yet.',
+                      style: GoogleFonts.poppins(fontSize: 12.5, color: AppColors.textSecondary),
+                    )
+                  else
+                    ..._maintenanceLogs.map((log) {
+                      final color = switch (log.status) {
+                        'Completed' => AppColors.accentEmerald,
+                        'In Progress' => AppColors.accentAmber,
+                        _ => AppColors.accentCyan,
+                      };
+                      final isDone = log.status == 'Completed';
+
+                      return InkWell(
+                        onTap: () => _cycleMaintenanceStatus(log),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.canvas.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                isDone
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                color: color,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      log.taskName,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDone
+                                            ? AppColors.textSecondary
+                                            : AppColors.textPrimary,
+                                        decoration: isDone ? TextDecoration.lineThrough : null,
+                                      ),
+                                    ),
+                                    Text(
+                                      log.category,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 11,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              StatusPill(label: log.status, color: color),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // DISEASE OUTBREAK ALERTS CARD
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
+            // Vet Chat Shortcut Card
+            GlassCard(
+              child: InkWell(
+                onTap: () => widget.onNavigateTab(3),
+                borderRadius: BorderRadius.circular(16),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentCyan.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.mark_email_unread_rounded,
+                        color: AppColors.accentCyan,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Vet Consultation',
+                            style: GoogleFonts.poppins(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '$_messageCount message${_messageCount == 1 ? '' : 's'} with ${DatabaseHelper.demoVetName}',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+                  ],
+                ),
               ),
+            ),
+            const SizedBox(height: 18),
+
+            // Disease Outbreak Alerts Card
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Disease Outbreak Alerts',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const Icon(Icons.warning_rounded, color: Color(0xFFF59E0B)),
-                    ],
+                  const SectionHeader(
+                    title: 'Health & Outbreak Alerts',
+                    subtitle: 'Latest advisories from veterinary specialists',
+                    trailing: Icon(Icons.warning_amber_rounded, color: AppColors.accentAmber),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   if (_recentAnnouncements.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A).withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                      ),
-                      child: Center(
-                        child: Text(
-                          'No recent outbreaks in your area.',
-                          style: GoogleFonts.poppins(fontSize: 13, color: Colors.white60),
-                        ),
-                      ),
+                    Text(
+                      'No active alerts in your region.',
+                      style: GoogleFonts.poppins(fontSize: 12.5, color: AppColors.textSecondary),
                     )
                   else
                     ..._recentAnnouncements.map((ann) {
-                      final bool isHigh = ann.severity == 'high' || ann.severity == 'critical';
-                      final color = isHigh ? const Color(0xFFEF4444) : const Color(0xFFF59E0B);
+                      final color = switch (ann.severity.toLowerCase()) {
+                        'critical' || 'high' => AppColors.accentDanger,
+                        'medium' => AppColors.accentAmber,
+                        _ => AppColors.accentEmerald,
+                      };
                       return Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.all(16),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.1),
+                          color: color.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: color.withValues(alpha: 0.3)),
+                          border: Border.all(color: color.withValues(alpha: 0.28)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Expanded(
                                   child: Text(
                                     ann.title,
-                                    style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: color,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    ann.severity.toUpperCase(),
-                                    style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                                  ),
-                                ),
+                                StatusPill(label: ann.severity.toUpperCase(), color: color),
                               ],
                             ),
                             const SizedBox(height: 6),
                             Text(
                               ann.description,
-                              style: GoogleFonts.poppins(fontSize: 12, color: Colors.white70),
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                                height: 1.4,
+                              ),
                             ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                const Icon(Icons.campaign_rounded, size: 14, color: Colors.white54),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'By ${ann.creatorName ?? "Admin"}',
-                                  style: GoogleFonts.poppins(fontSize: 11, color: Colors.white54),
-                                ),
-                              ],
-                            )
+                            const SizedBox(height: 6),
+                            Text(
+                              'By ${ann.creatorName ?? "Veterinary Desk"}',
+                              style: GoogleFonts.poppins(fontSize: 11, color: AppColors.textMuted),
+                            ),
                           ],
                         ),
                       );
@@ -725,37 +1212,16 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // SPECIES BIOMASS PIE CHART (fl_chart)
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
+            // Species Biomass Donut Chart
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Species Biomass Distribution',
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  Text(
-                    'Proportional weight break-down from live stock entries',
-                    style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60),
+                  const SectionHeader(
+                    title: 'Species Biomass Mix',
+                    subtitle: 'Estimated weight breakdown across stocked batches',
                   ),
                   const SizedBox(height: 20),
                   if (_speciesBiomassMap.isNotEmpty) ...[
@@ -772,69 +1238,97 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
                                   _touchedPieIndex = -1;
                                   return;
                                 }
-                                _touchedPieIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                                _touchedPieIndex =
+                                    pieTouchResponse.touchedSection!.touchedSectionIndex;
                               });
                             },
                           ),
                           borderData: FlBorderData(show: false),
                           sectionsSpace: 3,
-                          centerSpaceRadius: 40,
+                          centerSpaceRadius: 42,
                           sections: _buildPieChartSections(),
                         ),
                       ),
                     ),
                     const SizedBox(height: 16),
                     Wrap(
-                      spacing: 16,
+                      spacing: 14,
                       runSpacing: 8,
                       alignment: WrapAlignment.center,
                       children: _buildPieLegendItems(),
                     ),
                   ] else
                     Container(
-                      height: 140,
+                      height: 120,
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A).withValues(alpha: 0.5),
+                        color: AppColors.canvas.withValues(alpha: 0.45),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.pie_chart_outline_rounded, color: Colors.white24, size: 40),
-                            const SizedBox(height: 6),
-                            Text(
-                              'No active stock batches registered yet.',
-                              style: GoogleFonts.poppins(fontSize: 12, color: Colors.white54),
-                            ),
-                          ],
+                        child: Text(
+                          'No fish stock batches registered yet.',
+                          style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary),
                         ),
                       ),
                     ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
           ],
         ),
       ),
     );
   }
 
-  // Water trend logic removed
+  Widget _buildWaterGauge(String title, String value, double percent, Color color) {
+    return Column(
+      children: [
+        SizedBox(
+          width: 74,
+          height: 74,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CircularProgressIndicator(
+                value: percent,
+                strokeWidth: 7,
+                backgroundColor: color.withValues(alpha: 0.14),
+                color: color,
+                strokeCap: StrokeCap.round,
+              ),
+              Center(
+                child: Text(
+                  value,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          title,
+          style: GoogleFonts.poppins(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
+    );
+  }
 
   List<PieChartSectionData> _buildPieChartSections() {
     final entries = _speciesBiomassMap.entries.toList();
-    double total = 0;
-    for (var e in entries) {
-      total += e.value;
-    }
+    final total = entries.fold<double>(0, (sum, e) => sum + e.value);
 
     return List.generate(entries.length, (i) {
       final isTouched = i == _touchedPieIndex;
-      final fontSize = isTouched ? 16.0 : 12.0;
-      final radius = isTouched ? 55.0 : 45.0;
       final entry = entries[i];
       final percentage = total > 0 ? (entry.value / total * 100).toStringAsFixed(0) : '0';
       final color = _chartColors[i % _chartColors.length];
@@ -843,10 +1337,10 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
         color: color,
         value: entry.value,
         title: '$percentage%',
-        radius: radius,
+        radius: isTouched ? 54 : 44,
         titleStyle: GoogleFonts.poppins(
-          fontSize: fontSize,
-          fontWeight: FontWeight.bold,
+          fontSize: isTouched ? 14 : 11.5,
+          fontWeight: FontWeight.w700,
           color: Colors.white,
         ),
       );
@@ -858,88 +1352,38 @@ class _AnalyticsHomeTabState extends State<AnalyticsHomeTab> {
     return List.generate(entries.length, (i) {
       final color = _chartColors[i % _chartColors.length];
       final entry = entries[i];
-      return _buildLegendItem('${entry.key} (${entry.value.toStringAsFixed(0)} kg)', color);
-    });
-  }
-
-  Widget _buildMetricCard({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.80),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      return Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 24),
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(width: 6),
           Text(
-            value,
-            style: GoogleFonts.poppins(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-          Text(
-            title,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              color: Colors.white60,
-            ),
+            '${entry.key} (${entry.value.toStringAsFixed(0)} kg)',
+            style: GoogleFonts.poppins(fontSize: 11, color: AppColors.textSecondary),
           ),
         ],
-      ),
-    );
-  }
-
-  // Method _buildGaugeItem removed
-
-  Widget _buildLegendItem(String label, Color color) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.white70),
-        ),
-      ],
-    );
+      );
+    });
   }
 }
 
 // ==========================================
-// 2. FEEDING SCHEDULER TAB (Real Persisted Data)
+// 2. FEEDING SCHEDULER TAB
 // ==========================================
+
 class FeedingSchedulerTab extends StatefulWidget {
-  const FeedingSchedulerTab({super.key});
+  final ValueNotifier<int> refreshNotifier;
+  final VoidCallback onDataChanged;
+
+  const FeedingSchedulerTab({
+    super.key,
+    required this.refreshNotifier,
+    required this.onDataChanged,
+  });
 
   @override
   State<FeedingSchedulerTab> createState() => _FeedingSchedulerTabState();
@@ -949,54 +1393,63 @@ class _FeedingSchedulerTabState extends State<FeedingSchedulerTab> {
   final PondRepository _pondRepository = PondRepository();
   final ScheduleRepository _scheduleRepository = ScheduleRepository();
 
-  double _feedAmountKg = 15.0;
-  TimeOfDay _selectedTime = const TimeOfDay(hour: 8, minute: 30);
+  double _feedAmountKg = 10.0;
+  TimeOfDay _selectedTime = const TimeOfDay(hour: 8, minute: 0);
   bool _notificationsEnabled = true;
-  String _selectedPond = 'Select Pond';
+  String? _selectedPondId;
+  String _selectedFeedType = '3mm Floating Tilapia Pellets';
+  String _selectedFrequency = 'Daily';
   List<Pond> _ponds = [];
-
-  final List<Map<String, dynamic>> _schedules = [];
+  List<FeedingSchedule> _schedules = [];
   bool _isLoading = true;
+
+  final List<String> _feedTypes = const [
+    '3mm Floating Tilapia Pellets',
+    '4.5mm High-Protein Catfish Pellets',
+    '1.5mm Starter Crumble',
+    'Sinking Grow-Out Pellets',
+  ];
+
+  final List<String> _frequencies = const [
+    'Daily',
+    'Twice Daily',
+    'Every 2 Days',
+  ];
 
   @override
   void initState() {
     super.initState();
+    widget.refreshNotifier.addListener(_loadPondsAndSchedules);
     _loadPondsAndSchedules();
   }
 
+  @override
+  void dispose() {
+    widget.refreshNotifier.removeListener(_loadPondsAndSchedules);
+    super.dispose();
+  }
+
   Future<void> _loadPondsAndSchedules() async {
-    setState(() => _isLoading = true);
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final farmerId = authProvider.currentUser?.id ?? '00000000-0000-0000-0000-000000000000';
+      final farmerId = authProvider.currentUser?.id ?? DatabaseHelper.demoFarmerId;
       final loadedPonds = await _pondRepository.getByFarmerId(farmerId);
-      _ponds = loadedPonds;
 
-      final List<Map<String, dynamic>> loadedSchedules = [];
-
-      if (_ponds.isNotEmpty) {
-        _selectedPond = _ponds.first.name;
-        for (var p in _ponds) {
-          if (p.id != null) {
-            final scheds = await _scheduleRepository.getByPondId(p.id!);
-            for (var s in scheds) {
-              loadedSchedules.add({
-                'id': s.id,
-                'pond': p.name,
-                'time': s.scheduleTime,
-                'feedType': s.feedType,
-                'quantity': '${s.quantity} kg',
-                'active': s.active,
-              });
-            }
-          }
+      final loadedSchedules = <FeedingSchedule>[];
+      for (final p in loadedPonds) {
+        if (p.id != null) {
+          loadedSchedules.addAll(await _scheduleRepository.getByPondId(p.id!));
         }
       }
 
       if (mounted) {
         setState(() {
-          _schedules.clear();
-          _schedules.addAll(loadedSchedules);
+          _ponds = loadedPonds;
+          if (_ponds.isNotEmpty &&
+              (_selectedPondId == null || !_ponds.any((p) => p.id == _selectedPondId))) {
+            _selectedPondId = _ponds.first.id;
+          }
+          _schedules = loadedSchedules;
           _isLoading = false;
         });
       }
@@ -1006,74 +1459,67 @@ class _FeedingSchedulerTabState extends State<FeedingSchedulerTab> {
     }
   }
 
-  void _addSchedule() async {
-    if (_ponds.isEmpty) {
+  String _pondName(String pondId) {
+    final pond = _ponds.where((p) => p.id == pondId).firstOrNull;
+    return pond?.name ?? 'Pond';
+  }
+
+  String _formatTimeOfDay(TimeOfDay time) {
+    final hour = time.hour.toString().padLeft(2, '0');
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
+  Future<void> _addSchedule() async {
+    if (_ponds.isEmpty || _selectedPondId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Please create a pond first in the Ponds & Stock tab.'),
-          backgroundColor: Colors.amber.shade800,
-          behavior: SnackBarBehavior.floating,
+        const SnackBar(
+          content: Text('Please create a pond first in the Ponds tab.'),
+          backgroundColor: AppColors.accentAmber,
         ),
       );
       return;
     }
 
-    final targetPond = _ponds.firstWhere(
-      (p) => p.name == _selectedPond,
-      orElse: () => _ponds.first,
-    );
-
-    // Request permissions before scheduling
-    await NotificationService.instance.requestPermissions();
+    final pondName = _pondName(_selectedPondId!);
+    final formattedTime = _formatTimeOfDay(_selectedTime);
 
     final newSchedule = FeedingSchedule(
-      feedType: 'Standard Aqua Pellets',
-      scheduleTime: _selectedTime.format(context),
+      feedType: _selectedFeedType,
+      scheduleTime: formattedTime,
       quantity: _feedAmountKg,
-      frequency: 'Daily',
+      frequency: _selectedFrequency,
       active: _notificationsEnabled,
-      pondId: targetPond.id ?? 'pond-001',
+      pondId: _selectedPondId!,
     );
 
     try {
-      final addedSched = await _scheduleRepository.addSchedule(newSchedule);
-
-      setState(() {
-        _schedules.insert(0, {
-          'id': addedSched.id,
-          'pond': targetPond.name,
-          'time': _selectedTime.format(context),
-          'feedType': 'Standard Aqua Pellets',
-          'quantity': '${_feedAmountKg.toStringAsFixed(1)} kg',
-          'active': _notificationsEnabled,
-        });
-      });
+      await _scheduleRepository.addSchedule(newSchedule);
 
       if (_notificationsEnabled) {
-        // Schedule push notification
-        final id = DateTime.now().millisecondsSinceEpoch % 100000;
-        await NotificationService.instance.scheduleFeedingReminder(
-          id,
-          'Feeding Time: ${targetPond.name}',
-          'Time to feed your fish ${_feedAmountKg.toStringAsFixed(1)} kg of Standard Aqua Pellets.',
-          _selectedTime.hour,
-          _selectedTime.minute,
-        );
+        try {
+          await NotificationService.instance.requestPermissions();
+          final id = DateTime.now().millisecondsSinceEpoch % 100000;
+          await NotificationService.instance.scheduleFeedingReminder(
+            id,
+            'Feeding Time: $pondName',
+            'Dispense ${_feedAmountKg.toStringAsFixed(1)} kg of $_selectedFeedType.',
+            _selectedTime.hour,
+            _selectedTime.minute,
+          );
+        } catch (e) {
+          debugPrint('Notification scheduling skipped: $e');
+        }
       }
+
+      widget.onDataChanged();
+      await _loadPondsAndSchedules();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.notifications_active_rounded, color: Colors.white),
-                const SizedBox(width: 10),
-                Text('Feeding schedule saved for ${_selectedTime.format(context)}!'),
-              ],
-            ),
-            backgroundColor: const Color(0xFF10B981),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            content: Text('Feeding schedule saved for $formattedTime.'),
+            backgroundColor: AppColors.accentEmerald,
           ),
         );
       }
@@ -1081,90 +1527,64 @@ class _FeedingSchedulerTabState extends State<FeedingSchedulerTab> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Supabase Error: $e'),
-            backgroundColor: Colors.redAccent,
+            content: Text('Could not save schedule: $e'),
+            backgroundColor: AppColors.accentDanger,
           ),
         );
       }
     }
   }
 
-  void _deleteSchedule(int index) async {
-    final sched = _schedules[index];
-    if (sched['id'] == null) return;
-    
-    // Show confirmation
+  Future<void> _toggleScheduleActive(FeedingSchedule schedule, bool value) async {
+    final updated = schedule.copyWith(active: value);
+    await _scheduleRepository.updateSchedule(updated);
+    await _loadPondsAndSchedules();
+  }
+
+  Future<void> _deleteSchedule(FeedingSchedule schedule) async {
+    if (schedule.id == null) return;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
-        title: Text('Delete Schedule', style: GoogleFonts.poppins(color: Colors.white)),
-        content: Text('Are you sure you want to delete this feeding schedule?', style: GoogleFonts.poppins(color: Colors.white70)),
+        title: const Text('Delete Schedule?'),
+        content: Text('Remove ${_pondName(schedule.pondId)} (${schedule.scheduleTime})?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text('Cancel', style: GoogleFonts.poppins(color: Colors.white60)),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text('Delete', style: GoogleFonts.poppins(color: Colors.redAccent)),
+            child: const Text('Delete', style: TextStyle(color: AppColors.accentDanger)),
           ),
         ],
       ),
     );
 
     if (confirm == true) {
-      try {
-        await _scheduleRepository.deleteSchedule(sched['id']);
-        setState(() {
-          _schedules.removeAt(index);
-        });
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Schedule deleted successfully.'), backgroundColor: Colors.redAccent),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error deleting schedule: $e'), backgroundColor: Colors.redAccent),
-          );
-        }
-      }
+      await _scheduleRepository.deleteSchedule(schedule.id!);
+      widget.onDataChanged();
+      await _loadPondsAndSchedules();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFF06B6D4)));
+      return const Center(child: CircularProgressIndicator(color: AppColors.accentCyan));
     }
 
     return RefreshIndicator(
       onRefresh: _loadPondsAndSchedules,
-      color: const Color(0xFF06B6D4),
-      backgroundColor: const Color(0xFF0F172A),
+      color: AppColors.accentCyan,
+      backgroundColor: AppColors.surfaceElevated,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        padding: const EdgeInsets.fromLTRB(18.0, 10.0, 18.0, 30.0),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 30),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header Card
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1173,130 +1593,27 @@ class _FeedingSchedulerTabState extends State<FeedingSchedulerTab> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                          color: AppColors.accentAmber.withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
                         ),
-                        child: const Icon(Icons.restaurant_rounded, color: Color(0xFFF59E0B), size: 26),
+                        child: const Icon(
+                          Icons.restaurant_rounded,
+                          color: AppColors.accentAmber,
+                          size: 24,
+                        ),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Smart Feeding Setup',
-                              style: GoogleFonts.poppins(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
+                              style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.w700),
                             ),
                             Text(
-                              'Live timetable & notification alerts',
-                              style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Select Pond
-                  Text(
-                    'Target Pond',
-                    style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
-                  ),
-                  const SizedBox(height: 6),
-                  if (_ponds.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      initialValue: _selectedPond.isEmpty || !_ponds.any((p) => p.name == _selectedPond) ? _ponds.first.name : _selectedPond,
-                      dropdownColor: const Color(0xFF0F172A),
-                      style: GoogleFonts.poppins(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      ),
-                      items: _ponds
-                          .map((p) => DropdownMenuItem(value: p.name, child: Text(p.name, style: const TextStyle(color: Colors.white))))
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) setState(() => _selectedPond = val);
-                      },
-                    )
-                  else
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        'No active ponds available. Add a pond first.',
-                        style: GoogleFonts.poppins(fontSize: 13, color: Colors.white60),
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-
-                  // Time Picker Row
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Feeding Time', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
-                            const SizedBox(height: 6),
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                final picked = await showTimePicker(context: context, initialTime: _selectedTime);
-                                if (picked != null) setState(() => _selectedTime = picked);
-                              },
-                              icon: const Icon(Icons.access_time_rounded, color: Color(0xFF06B6D4)),
-                              label: Text(
-                                _selectedTime.format(context),
-                                style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                                side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Reminders', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0F172A).withValues(alpha: 0.6),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text('Alert', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white)),
-                                  Switch(
-                                    value: _notificationsEnabled,
-                                    activeTrackColor: const Color(0xFF0284C7),
-                                    onChanged: (val) => setState(() => _notificationsEnabled = val),
-                                  ),
-                                ],
-                              ),
+                              'Schedule feed rations & daily alerts',
+                              style: GoogleFonts.poppins(fontSize: 12, color: AppColors.textSecondary),
                             ),
                           ],
                         ),
@@ -1305,175 +1622,231 @@ class _FeedingSchedulerTabState extends State<FeedingSchedulerTab> {
                   ),
                   const SizedBox(height: 18),
 
-                  // Feed Quantity Slider
+                  if (_ponds.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: _selectedPondId,
+                      dropdownColor: AppColors.surfaceElevated,
+                      decoration: const InputDecoration(labelText: 'Target Pond'),
+                      items: _ponds
+                          .where((p) => p.id != null)
+                          .map((p) => DropdownMenuItem(value: p.id!, child: Text(p.name)))
+                          .toList(),
+                      onChanged: (val) => setState(() => _selectedPondId = val),
+                    )
+                  else
+                    const Text('Add a pond first to configure feeding schedules.'),
+                  const SizedBox(height: 12),
+
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedFeedType,
+                    dropdownColor: AppColors.surfaceElevated,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Feed Type'),
+                    items: _feedTypes
+                        .map((f) => DropdownMenuItem(
+                              value: f,
+                              child: Text(f, overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedFeedType = val);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedFrequency,
+                    dropdownColor: AppColors.surfaceElevated,
+                    decoration: const InputDecoration(labelText: 'Frequency'),
+                    items: _frequencies
+                        .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedFrequency = val);
+                    },
+                  ),
+                  const SizedBox(height: 14),
+
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime: _selectedTime,
+                            );
+                            if (picked != null) setState(() => _selectedTime = picked);
+                          },
+                          icon: const Icon(Icons.access_time_rounded, size: 18),
+                          label: Text(_formatTimeOfDay(_selectedTime)),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.canvas.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.borderStrong),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('Alert', style: GoogleFonts.poppins(fontSize: 13)),
+                              Switch(
+                                value: _notificationsEnabled,
+                                activeTrackColor: AppColors.accentCyan,
+                                onChanged: (val) => setState(() => _notificationsEnabled = val),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Feed Quantity (kg)', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
+                      Text(
+                        'Feed Quantity',
+                        style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
                       Text(
                         '${_feedAmountKg.toStringAsFixed(1)} kg',
-                        style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.bold, color: const Color(0xFF06B6D4)),
+                        style: GoogleFonts.poppins(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.accentCyan,
+                        ),
                       ),
                     ],
                   ),
                   Slider(
                     value: _feedAmountKg,
-                    min: 1.0,
+                    min: 0.5,
                     max: 50.0,
-                    divisions: 98,
-                    activeColor: const Color(0xFF06B6D4),
+                    divisions: 99,
+                    activeColor: AppColors.accentCyan,
                     onChanged: (val) => setState(() => _feedAmountKg = val),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
 
-                  // Create Schedule Button
                   SizedBox(
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton.icon(
                       onPressed: _addSchedule,
-                      icon: const Icon(Icons.add_alert_rounded),
-                      label: Text('Save Feeding Schedule', style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0284C7),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
+                      icon: const Icon(Icons.add_alert_rounded, size: 19),
+                      label: const Text('Save Feeding Schedule'),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
 
-            // Schedules List Header
-            Text(
-              'Active Timetable & Reminders',
-              style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+            SectionHeader(
+              title: 'Saved Timetables',
+              subtitle: '${_schedules.length} active schedule${_schedules.length == 1 ? '' : 's'}',
             ),
             const SizedBox(height: 12),
 
-            // Timetable Cards
-            if (_schedules.isNotEmpty)
-              ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _schedules.length,
-                itemBuilder: (context, index) {
-                  final item = _schedules[index];
-                  return Dismissible(
-                    key: Key(item['id'] ?? index.toString()),
-                    direction: DismissDirection.endToStart,
-                    background: Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.redAccent,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 20),
-                      child: const Icon(Icons.delete_forever_rounded, color: Colors.white),
-                    ),
-                    confirmDismiss: (direction) async {
-                       _deleteSchedule(index);
-                       return false; // delete handled manually to await dialog
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF06B6D4).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(Icons.alarm_rounded, color: Color(0xFF06B6D4), size: 24),
+            if (_schedules.isEmpty)
+              const EmptyStateCard(
+                icon: Icons.schedule_rounded,
+                title: 'No feeding timetables yet',
+                description: 'Create a schedule above to track daily feed quantities and alerts.',
+              )
+            else
+              ..._schedules.map((sched) => GlassCard(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(15),
+                    borderRadius: 20,
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(11),
+                          decoration: BoxDecoration(
+                            color: (sched.active ? AppColors.accentCyan : AppColors.textMuted)
+                                .withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item['pond'],
-                                  style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-                                ),
-                                Text(
-                                  '${item['feedType']} • ${item['quantity']}',
-                                  style: GoogleFonts.poppins(fontSize: 12, color: Colors.white60),
-                                ),
-                              ],
-                            ),
+                          child: Icon(
+                            Icons.alarm_rounded,
+                            color: sched.active ? AppColors.accentCyan : AppColors.textMuted,
+                            size: 22,
                           ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                item['time'],
-                                style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF06B6D4)),
+                                _pondName(sched.pondId),
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
                               ),
-                              Switch(
-                                value: item['active'],
-                                activeTrackColor: const Color(0xFF10B981),
-                                onChanged: (val) async {
-                                  // Update state immediately for UI
-                                  setState(() => item['active'] = val);
-                                  // Update backend
-                                  try {
-                                    final sched = await _scheduleRepository.getByPondId(_ponds.firstWhere((p) => p.name == item['pond']).id!).then((list) => list.firstWhere((s) => s.id == item['id']));
-                                    await _scheduleRepository.updateSchedule(sched.copyWith(active: val));
-                                  } catch (e) {
-                                    debugPrint('Update active failed: $e');
-                                    // Revert
-                                    setState(() => item['active'] = !val);
-                                  }
-                                },
+                              Text(
+                                '${sched.feedType} • ${sched.quantity.toStringAsFixed(1)} kg',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              StatusPill(
+                                label: sched.frequency,
+                                color: AppColors.accentAmber,
                               ),
                             ],
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54, size: 20),
-                            onPressed: () => _deleteSchedule(index),
-                          ),
-                        ],
-                      ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              sched.scheduleTime,
+                              style: GoogleFonts.poppins(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.accentCyan,
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Switch(
+                                  value: sched.active,
+                                  activeTrackColor: AppColors.accentEmerald,
+                                  onChanged: (val) => _toggleScheduleActive(sched, val),
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: AppColors.textSecondary,
+                                    size: 20,
+                                  ),
+                                  onPressed: () => _deleteSchedule(sched),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  );
-                },
-              )
-            else
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B).withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                ),
-                child: Center(
-                  child: Column(
-                    children: [
-                      const Icon(Icons.schedule_rounded, color: Colors.white38, size: 36),
-                      const SizedBox(height: 8),
-                      Text(
-                        'No feeding timetables saved yet.',
-                        style: GoogleFonts.poppins(fontSize: 13, color: Colors.white70),
-                      ),
-                      Text(
-                        'Use the form above to add feeding alerts for your ponds.',
-                        style: GoogleFonts.poppins(fontSize: 11, color: Colors.white38),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                  )),
           ],
         ),
       ),

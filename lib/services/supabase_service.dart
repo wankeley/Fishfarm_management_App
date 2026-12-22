@@ -1,15 +1,25 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'supabase_config.dart';
 
 class SupabaseService {
   static final SupabaseService instance = SupabaseService._internal();
   SupabaseService._internal();
 
+  // Pass via --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...
+  static const String _supabaseUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: '',
+  );
+  static const String _supabaseAnonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: '',
+  );
+
   bool _isInitialized = false;
 
   bool get isInitialized => _isInitialized;
+  bool get isDemoMode => !_isInitialized;
 
   SupabaseClient get client {
     if (!_isInitialized) {
@@ -19,17 +29,25 @@ class SupabaseService {
   }
 
   Future<void> initialize() async {
-    if (SupabaseConfig.supabaseUrl.contains('your-supabase-project') ||
-        SupabaseConfig.supabaseAnonKey.contains('your-supabase-anon-key')) {
-      debugPrint('Supabase credentials not set in SupabaseConfig. Operating in mock/demo mode.');
+    final hasValidUrl = _supabaseUrl.isNotEmpty &&
+        !_supabaseUrl.contains('your-supabase-project') &&
+        !_supabaseUrl.contains('YOUR_SUPABASE_PROJECT_ID');
+    final hasValidKey = _supabaseAnonKey.isNotEmpty &&
+        !_supabaseAnonKey.contains('your-supabase-anon-key') &&
+        !_supabaseAnonKey.contains('YOUR_SUPABASE_ANON_KEY');
+
+    if (!hasValidUrl || !hasValidKey) {
+      debugPrint(
+        'Running in Local SQLite Demo Mode (no Supabase credentials provided).',
+      );
       _isInitialized = false;
       return;
     }
 
     try {
       await Supabase.initialize(
-        url: SupabaseConfig.supabaseUrl,
-        publishableKey: SupabaseConfig.supabaseAnonKey,
+        url: _supabaseUrl,
+        publishableKey: _supabaseAnonKey,
       );
       _isInitialized = true;
       debugPrint('Supabase initialized successfully!');
@@ -39,18 +57,17 @@ class SupabaseService {
     }
   }
 
-  // Helper method for Storage image upload
+  /// Upload chat image to Supabase Storage, or keep a local file reference in demo mode.
   Future<String?> uploadChatImage(File imageFile, String senderId) async {
     if (!_isInitialized) {
-      // In offline/demo mode, return a dummy network image URL or base64
-      debugPrint('Offline mode: image uploaded locally.');
-      return 'https://picsum.photos/seed/${DateTime.now().millisecondsSinceEpoch}/600/400';
+      debugPrint('Demo/offline mode: keeping local image path.');
+      return 'local:${imageFile.path}';
     }
 
     try {
       final fileName = '${senderId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
       final path = 'chats/$fileName';
-      
+
       final storageResponse = await client.storage.from('chat-images').upload(
         path,
         imageFile,
@@ -58,13 +75,12 @@ class SupabaseService {
       );
 
       if (storageResponse.isNotEmpty) {
-        final publicUrl = client.storage.from('chat-images').getPublicUrl(path);
-        return publicUrl;
+        return client.storage.from('chat-images').getPublicUrl(path);
       }
-      return null;
+      return 'local:${imageFile.path}';
     } catch (e) {
       debugPrint('Error uploading chat image to Supabase Storage: $e');
-      return 'https://picsum.photos/seed/${DateTime.now().millisecondsSinceEpoch}/600/400';
+      return 'local:${imageFile.path}';
     }
   }
 }
